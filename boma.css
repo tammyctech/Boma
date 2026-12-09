@@ -1,0 +1,13 @@
+.status-badge{font:9px var(--mono);color:#d7bd86;letter-spacing:.7px;border:1px solid #514431;background:#241e13;padding:6px 8px;border-radius:4px;display:flex;align-items:center;gap:6px}.status-badge i{width:5px;height:5px;background:#dcb270;border-radius:50%;box-shadow:0 0 8px #dcb27055}.status-badge.api-ready{border-color:#31533a;color:#a7e9b1;background:#15231a}.status-badge.api-ready i{background:#65d888;box-shadow:0 0 8px #65d88877}
+.analysis-result{height:auto;max-height:610px;overflow:auto}
+.extra-reason{margin-top:7px}
+.analysis-risk{padding:10px 2px 0;color:#d0b779}
+.sell-text{color:#e7a097!important}
+.neutral-text{color:#d8c08d!important}
+.initial-empty{height:320px;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:30px;text-align:center;background:radial-gradient(ellipse at 50% 45%,#17251c,#0f1613 70%)}
+.initial-icon{width:48px;height:48px;display:grid;place-items:center;color:#95e4a5;background:#1b2e22;border:1px solid #33533a;border-radius:12px;font-size:27px;margin-bottom:14px}
+.initial-empty>b{font:600 12px var(--display);color:#e5eee7}
+.initial-empty>p{max-width:275px;font-size:10px;color:#819087;line-height:1.6;margin:8px 0 18px}
+.initial-empty>span{font:8px var(--mono);letter-spacing:.6px;color:#67766d}
+.privacy-card-copy{margin:10px 0 0;color:#91a096;font-size:9px;line-height:1.55}
+@media(max-width:480px){.analysis-result{max-height:720px}.calc-inputs label:last-child{grid-column:auto}.calc-inputs label:last-child .input-box{max-width:none}}
