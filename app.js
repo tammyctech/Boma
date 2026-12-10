@@ -6,9 +6,14 @@ const dropCopy = document.querySelector('.drop-copy');
 const toast = document.querySelector('#toast');
 const apiStatus = document.querySelector('#api-status');
 const topApiStatus = document.querySelector('#top-api-status');
+const journalModal = document.querySelector('#journal-modal');
+const journalList = document.querySelector('#journal-list');
+const JOURNAL_KEY = 'boma.tradeJournal.v1';
 let selectedFile = null;
 let previewUrl = null;
 let toastTimer;
+let currentAnalysis = null;
+let journalEntries = readJournal();
 
 function showToast(message) {
   toast.textContent = message;
@@ -18,7 +23,7 @@ function showToast(message) {
 }
 
 function escapeHtml(value) {
-  return value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 }
 
 function setFile(file) {
@@ -79,6 +84,7 @@ function setText(selector, value, fallback = '—') {
 }
 
 function renderAnalysis(data) {
+  currentAnalysis = data;
   setText('#result-pair', data.instrument_selected.replace('/', ' / '));
   setText('#result-time', `${data.timeframe} chart · ${data.instrument_seen || data.instrument_selected}`);
   const direction = data.direction;
@@ -92,6 +98,7 @@ function renderAnalysis(data) {
   setText('#stop-level', data.stop_loss);
   setText('#target-level', data.take_profit_1);
   setText('#second-target', `Target 2 · ${data.take_profit_2 || '—'}`);
+  setText('#risk-reward', data.risk_reward);
   setText('#observations', (data.observations || []).join(' · '));
   setText('#confirmation', `Confirm: ${data.confirmation}`);
   setText('#invalidation', `Invalidation: ${data.invalidation}`);
@@ -128,6 +135,132 @@ analyzeButton.addEventListener('click', async () => {
     analyzeButton.querySelector('span:first-child').textContent = 'Analyze chart';
   }
 });
+
+function readJournal() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistJournal() {
+  try {
+    localStorage.setItem(JOURNAL_KEY, JSON.stringify(journalEntries));
+    updateJournalCount();
+    return true;
+  } catch {
+    showToast('Could not save journal. Check browser storage settings.');
+    return false;
+  }
+}
+
+function updateJournalCount() {
+  const count = document.querySelector('#journal-count');
+  count.textContent = String(journalEntries.length);
+  count.classList.toggle('hidden', journalEntries.length === 0);
+}
+
+function formatMoney(amount, currency) {
+  const value = Number(amount) || 0;
+  return `${currency} ${value.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+}
+
+function renderJournal() {
+  const closed = journalEntries.filter(entry => ['Win', 'Loss', 'Breakeven'].includes(entry.status));
+  const wins = closed.filter(entry => entry.status === 'Win').length;
+  const groupedPnl = {};
+  journalEntries.forEach(entry => {
+    if (entry.pnl !== '' && entry.pnl !== null && Number.isFinite(Number(entry.pnl))) {
+      groupedPnl[entry.currency] = (groupedPnl[entry.currency] || 0) + Number(entry.pnl);
+    }
+  });
+  const pnlSummary = Object.entries(groupedPnl).map(([currency, value]) => formatMoney(value, currency)).join(' · ') || '—';
+  document.querySelector('#journal-stats').innerHTML = `<div><span>SAVED PLANS</span><b>${journalEntries.length}</b></div><div><span>WIN RATE</span><b>${closed.length ? Math.round(wins / closed.length * 100) + '%' : '—'}</b></div><div><span>REALIZED P/L</span><b>${escapeHtml(pnlSummary)}</b></div>`;
+  if (!journalEntries.length) {
+    journalList.innerHTML = '<div class="journal-empty"><span>◷</span><b>Your journal is empty</b><p>Analyze a chart and save its plan to start tracking your decisions.</p></div>';
+    document.querySelector('#clear-journal').disabled = true;
+    return;
+  }
+  document.querySelector('#clear-journal').disabled = false;
+  journalList.innerHTML = journalEntries.map(entry => {
+    const created = new Date(entry.createdAt).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+    const statuses = ['Planned', 'Taken', 'Win', 'Loss', 'Breakeven', 'Skipped'];
+    return `<article class="journal-entry" data-entry="${escapeHtml(entry.id)}">
+      <div class="journal-entry-head"><div><b>${escapeHtml(entry.instrument)}</b><span>${escapeHtml(entry.timeframe)} · ${escapeHtml(created)}</span></div><button type="button" class="journal-delete" data-delete="${escapeHtml(entry.id)}" aria-label="Delete saved plan">×</button></div>
+      <div class="journal-entry-setup"><span class="journal-direction ${escapeHtml(entry.direction)}">${escapeHtml(entry.direction)}</span><b>${escapeHtml(entry.setup)}</b></div>
+      <div class="journal-levels"><span>Entry <b>${escapeHtml(entry.entry)}</b></span><span>Stop <b>${escapeHtml(entry.stop)}</b></span><span>Target <b>${escapeHtml(entry.target)}</b></span><span>R:R <b>${escapeHtml(entry.riskReward)}</b></span></div>
+      <div class="journal-edit"><label>OUTCOME<select class="journal-status" data-id="${escapeHtml(entry.id)}">${statuses.map(status => `<option${entry.status === status ? ' selected' : ''}>${status}</option>`).join('')}</select></label><label>REALIZED P/L (${escapeHtml(entry.currency)})<input class="journal-pnl" data-id="${escapeHtml(entry.id)}" type="number" step="0.01" value="${entry.pnl === null ? '' : escapeHtml(String(entry.pnl))}" placeholder="Optional"></label></div>
+      <label class="journal-notes-label">NOTES<textarea class="journal-note" data-id="${escapeHtml(entry.id)}" rows="2" placeholder="What did you learn from this trade?">${escapeHtml(entry.notes || '')}</textarea></label>
+    </article>`;
+  }).join('');
+}
+
+document.querySelector('#save-plan').addEventListener('click', () => {
+  if (!currentAnalysis) return;
+  const data = currentAnalysis;
+  const entry = {
+    id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    createdAt: new Date().toISOString(),
+    instrument: data.instrument_selected,
+    timeframe: data.timeframe,
+    direction: data.direction,
+    setup: data.setup,
+    entry: data.entry_low === data.entry_high ? data.entry_low : `${data.entry_low} – ${data.entry_high}`,
+    stop: data.stop_loss,
+    target: data.take_profit_1,
+    riskReward: data.risk_reward,
+    currency: data.account.currency,
+    status: 'Planned',
+    pnl: null,
+    notes: '',
+  };
+  journalEntries.unshift(entry);
+  if (persistJournal()) {
+    showToast('Plan saved in your local trade journal.');
+    renderJournal();
+  } else {
+    journalEntries.shift();
+  }
+});
+
+document.querySelector('#journal-link').addEventListener('click', event => {
+  event.preventDefault();
+  renderJournal();
+  journalModal.classList.remove('hidden');
+  document.querySelector('.journal-close').focus();
+});
+document.querySelectorAll('[data-close-journal]').forEach(button => button.addEventListener('click', () => journalModal.classList.add('hidden')));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !journalModal.classList.contains('hidden')) journalModal.classList.add('hidden');
+});
+journalList.addEventListener('change', event => {
+  const id = event.target.dataset.id;
+  if (!id) return;
+  const entry = journalEntries.find(item => item.id === id);
+  if (!entry) return;
+  if (event.target.matches('.journal-status')) entry.status = event.target.value;
+  else if (event.target.matches('.journal-pnl')) entry.pnl = event.target.value === '' ? null : Number(event.target.value);
+  else if (event.target.matches('.journal-note')) entry.notes = event.target.value.slice(0, 2000);
+  else return;
+  persistJournal();
+  renderJournal();
+});
+journalList.addEventListener('click', event => {
+  const button = event.target.closest('[data-delete]');
+  if (!button) return;
+  journalEntries = journalEntries.filter(entry => entry.id !== button.dataset.delete);
+  persistJournal();
+  renderJournal();
+});
+document.querySelector('#clear-journal').addEventListener('click', () => {
+  if (!journalEntries.length || !window.confirm('Clear all saved journal entries from this browser?')) return;
+  journalEntries = [];
+  persistJournal();
+  renderJournal();
+});
+updateJournalCount();
 
 function updateSizing() {
   const balance = Math.max(0, Number(document.querySelector('#balance').value) || 0);

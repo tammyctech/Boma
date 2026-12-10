@@ -18,7 +18,7 @@
       <div class="workspace-label">LOCAL WORKSPACE</div>
       <nav class="main-nav" aria-label="Main navigation">
         <a class="nav-item active" href="#analysis"><span class="nav-icon grid-icon">▦</span> Analysis <span class="nav-count">01</span></a>
-        <a class="nav-item" href="#journal"><span class="nav-icon">◷</span> Trade journal</a>
+        <a class="nav-item" href="#journal" id="journal-link"><span class="nav-icon">◷</span> Trade journal <span class="journal-count hidden" id="journal-count">0</span></a>
         <a class="nav-item" href="#learn"><span class="nav-icon">⌘</span> Learn</a>
       </nav>
       <div class="sidebar-bottom">
@@ -53,8 +53,10 @@
             <div class="result-context"><div class="result-pair"><span class="pair-symbol">€</span><div><b id="result-pair">EUR / USD</b><small id="result-time">1H chart</small></div></div><span class="confidence" id="confidence">—</span></div>
             <div class="signal-card"><div class="signal-top"><span class="signal-label"><i></i> CHART READ</span><span class="signal-tag" id="readable-tag">WAITING</span></div><div class="signal-main"><div><small>BIAS</small><b class="buy-text" id="bias">—</b></div><div class="confidence-score"><span>Setup clarity</span><b id="confidence-value">—</b></div></div><p class="signal-note" id="setup-text">Analysis details will appear here.</p></div>
             <div class="levels-grid"><div class="level"><span>ENTRY AREA</span><b id="entry-level">—</b><small>Conditional zone</small></div><div class="level stop-level"><span>STOP LOSS</span><b id="stop-level">—</b><small>Invalidation level</small></div><div class="level target-level"><span>TAKE PROFIT</span><b id="target-level">—</b><small id="second-target">Target 1 · —</small></div></div>
+            <div class="rr-row"><span>MODEL RISK / REWARD</span><b id="risk-reward">—</b></div>
             <div class="reasoning"><span class="reason-icon">✳</span><div><b id="reason-title">Chart observations</b><p id="observations">Upload a screenshot to get a structured chart read.</p></div></div>
             <div class="reasoning extra-reason"><span class="reason-icon">↗</span><div><b>Confirmation & invalidation</b><p id="confirmation">—</p><p id="invalidation">—</p></div></div>
+            <button class="journal-save" id="save-plan" type="button">＋ Save this plan to journal</button>
             <div class="risk-callout analysis-risk"><span>ⓘ</span><p id="analysis-caution">Educational market information only. Verify every level on your platform.</p></div>
           </div>
         </section>
@@ -67,6 +69,16 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>
+  <div class="journal-modal hidden" id="journal-modal" role="dialog" aria-modal="true" aria-labelledby="journal-title">
+    <div class="journal-backdrop" data-close-journal></div>
+    <section class="journal-dialog">
+      <div class="journal-header"><div><div class="section-kicker">YOUR TRADE RECORDS</div><h2 id="journal-title">Trade journal</h2></div><button class="journal-close" type="button" aria-label="Close journal" data-close-journal>×</button></div>
+      <p class="journal-intro">Saved plans stay in this browser. Add your outcome and notes after the trade.</p>
+      <div class="journal-stats" id="journal-stats"></div>
+      <div class="journal-list" id="journal-list"></div>
+      <div class="journal-footer"><span>Stored on this device only</span><button type="button" id="clear-journal">Clear journal</button></div>
+    </section>
+  </div>
   <script src="app.js"></script>
 </body>
 </html>

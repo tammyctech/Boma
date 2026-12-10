@@ -21,6 +21,7 @@ The key stays on the server. Do not put it in app.js or another browser file. Th
 - Instrument and timeframe selection.
 - Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
 - Position sizing from balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot.
+- On-device trade journal for saving plans, tracking outcome and realized P/L, and adding notes.
 - /api/health reports whether a key is configured; /api/analyze performs analysis.
 
 ## Limits
