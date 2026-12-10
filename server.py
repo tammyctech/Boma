@@ -73,7 +73,7 @@ def extract_response_text(response: dict) -> str:
     raise ValueError("The analysis provider returned no text.")
 
 
-def analyze_chart(image: bytes, mime: str, instrument: str, timeframe: str, account: dict) -> dict:
+def analyze_chart(image: bytes, mime: str, instrument: str, timeframe: str, trading_style: str, analysis_method: str, account: dict) -> dict:
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key or api_key == "replace_me":
         raise RuntimeError("Add your OpenAI API key to .env, save the file, then restart Boma.")
@@ -91,9 +91,12 @@ def analyze_chart(image: bytes, mime: str, instrument: str, timeframe: str, acco
     )
     prompt = (
         f"Analyze this trading chart screenshot. User-selected instrument: {instrument}. Timeframe: {timeframe}. "
+        f"User's trade horizon: {trading_style}. Requested analysis method: {analysis_method}. "
         f"Account balance: {account['balance']} {account['currency']}; max risk: {account['risk_percent']}%; "
         f"stop distance input: {account['stop_distance']} pips; pip value per standard lot supplied by user: "
         f"{account['pip_value']} {account['currency']}. "
+        "Apply the requested method only where the screenshot contains the needed evidence. Do not claim to see indicators, liquidity sweeps, order blocks, or other method-specific signals that are not clearly visible. "
+        "Tailor the scenario to the selected trade horizon and selected chart timeframe. If those timeframes are a poor match, state that in caution and avoid forcing a setup. "
         "Return the requested structured fields. Explain the visible trend/structure and important levels. "
         "An entry_low/high can be the same value if only one price is visible. Use concise plain text values with units where appropriate."
     )
@@ -138,6 +141,8 @@ def analyze_chart(image: bytes, mime: str, instrument: str, timeframe: str, acco
         raise RuntimeError("The analysis provider returned an unreadable result. Please retry.") from error
     result["instrument_selected"] = instrument
     result["timeframe"] = timeframe
+    result["trading_style"] = trading_style
+    result["analysis_method"] = analysis_method
     result["account"] = account
     result["risk_amount"] = round(float(account["balance"]) * float(account["risk_percent"]) / 100, 2)
     pip_risk = float(account["stop_distance"]) * float(account["pip_value"])
@@ -237,7 +242,9 @@ class BomaHandler(BaseHTTPRequestHandler):
             }
             instrument = self.choice(fields.get("instrument", "EUR/USD"), ("EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD", "BTC/USD"), "instrument")
             timeframe = self.choice(fields.get("timeframe", "1H"), ("5m", "15m", "1H", "4H", "1D"), "timeframe")
-            result = analyze_chart(image, mime, instrument, timeframe, account)
+            trading_style = self.choice(fields.get("trading_style", "Day trading"), ("Scalping", "Day trading", "Swing trading", "Position trading"), "trade horizon")
+            analysis_method = self.choice(fields.get("analysis_method", "Price action"), ("Price action", "Support and resistance", "Trend following", "Breakout trading", "Smart Money Concepts (SMC)", "Indicator-based"), "analysis method")
+            result = analyze_chart(image, mime, instrument, timeframe, trading_style, analysis_method, account)
             self.send_json(200, {"analysis": result})
         except ValueError as error:
             self.send_json(400, {"error": str(error)})

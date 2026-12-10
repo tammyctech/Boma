@@ -19,6 +19,7 @@ The key stays on the server. Do not put it in app.js or another browser file. Th
 
 - PNG, JPEG, and WEBP chart uploads with drag-and-drop, preview, 10 MB upload limit, and server-side validation.
 - Instrument and timeframe selection.
+- Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).
 - Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
 - Position sizing from balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot.
 - On-device trade journal for saving plans, tracking outcome and realized P/L, and adding notes.

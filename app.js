@@ -87,6 +87,7 @@ function renderAnalysis(data) {
   currentAnalysis = data;
   setText('#result-pair', data.instrument_selected.replace('/', ' / '));
   setText('#result-time', `${data.timeframe} chart · ${data.instrument_seen || data.instrument_selected}`);
+  setText('#result-approach', `${data.trading_style} · ${data.analysis_method}`);
   const direction = data.direction;
   setText('#bias', direction === 'bullish' ? 'Bullish scenario' : direction === 'bearish' ? 'Bearish scenario' : 'No clear bias');
   document.querySelector('#bias').className = direction === 'bullish' ? 'buy-text' : direction === 'bearish' ? 'sell-text' : 'neutral-text';
@@ -115,6 +116,8 @@ analyzeButton.addEventListener('click', async () => {
   form.append('image', selectedFile, selectedFile.name);
   form.append('instrument', document.querySelector('#pair').value);
   form.append('timeframe', selected.textContent);
+  form.append('trading_style', document.querySelector('#trading-style').value);
+  form.append('analysis_method', document.querySelector('#analysis-method').value);
   form.append('balance', document.querySelector('#balance').value);
   form.append('currency', document.querySelector('#currency').value);
   form.append('risk_percent', document.querySelector('#risk').value);
@@ -189,7 +192,7 @@ function renderJournal() {
     const statuses = ['Planned', 'Taken', 'Win', 'Loss', 'Breakeven', 'Skipped'];
     return `<article class="journal-entry" data-entry="${escapeHtml(entry.id)}">
       <div class="journal-entry-head"><div><b>${escapeHtml(entry.instrument)}</b><span>${escapeHtml(entry.timeframe)} · ${escapeHtml(created)}</span></div><button type="button" class="journal-delete" data-delete="${escapeHtml(entry.id)}" aria-label="Delete saved plan">×</button></div>
-      <div class="journal-entry-setup"><span class="journal-direction ${escapeHtml(entry.direction)}">${escapeHtml(entry.direction)}</span><b>${escapeHtml(entry.setup)}</b></div>
+      <div class="journal-entry-setup"><span class="journal-direction ${escapeHtml(entry.direction)}">${escapeHtml(entry.direction)}</span><span class="journal-strategy">${escapeHtml(entry.tradingStyle)} · ${escapeHtml(entry.analysisMethod)}</span><b>${escapeHtml(entry.setup)}</b></div>
       <div class="journal-levels"><span>Entry <b>${escapeHtml(entry.entry)}</b></span><span>Stop <b>${escapeHtml(entry.stop)}</b></span><span>Target <b>${escapeHtml(entry.target)}</b></span><span>R:R <b>${escapeHtml(entry.riskReward)}</b></span></div>
       <div class="journal-edit"><label>OUTCOME<select class="journal-status" data-id="${escapeHtml(entry.id)}">${statuses.map(status => `<option${entry.status === status ? ' selected' : ''}>${status}</option>`).join('')}</select></label><label>REALIZED P/L (${escapeHtml(entry.currency)})<input class="journal-pnl" data-id="${escapeHtml(entry.id)}" type="number" step="0.01" value="${entry.pnl === null ? '' : escapeHtml(String(entry.pnl))}" placeholder="Optional"></label></div>
       <label class="journal-notes-label">NOTES<textarea class="journal-note" data-id="${escapeHtml(entry.id)}" rows="2" placeholder="What did you learn from this trade?">${escapeHtml(entry.notes || '')}</textarea></label>
@@ -205,6 +208,8 @@ document.querySelector('#save-plan').addEventListener('click', () => {
     createdAt: new Date().toISOString(),
     instrument: data.instrument_selected,
     timeframe: data.timeframe,
+    tradingStyle: data.trading_style,
+    analysisMethod: data.analysis_method,
     direction: data.direction,
     setup: data.setup,
     entry: data.entry_low === data.entry_high ? data.entry_low : `${data.entry_low} – ${data.entry_high}`,
