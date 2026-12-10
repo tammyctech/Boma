@@ -47,10 +47,10 @@ async function checkServer() {
   try {
     const response = await fetch('/api/health');
     const status = await response.json();
-    apiStatus.innerHTML = `<i></i> ${status.configured ? 'AI READY' : 'ADD API KEY'}`;
-    topApiStatus.innerHTML = `<i></i> ${status.configured ? 'Analysis service ready' : 'API key required'}`;
+    apiStatus.innerHTML = `<i></i> ${status.configured ? 'API KEY SET' : 'ADD API KEY'}`;
+    topApiStatus.innerHTML = `<i></i> ${status.configured ? 'OpenAI API configured' : 'OpenAI API key required'}`;
     apiStatus.classList.toggle('api-ready', status.configured);
-    if (!status.configured) apiStatus.title = 'Set OPENAI_API_KEY in .env and restart the server.';
+    if (!status.configured) apiStatus.title = 'Set OPENAI_API_KEY in .env and restart Boma.';
   } catch {
     apiStatus.innerHTML = '<i></i> SERVER OFFLINE';
     topApiStatus.innerHTML = '<i></i> Server offline';

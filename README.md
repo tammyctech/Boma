@@ -1,30 +1,28 @@
 # Boma
 
-Boma is a chart screenshot analysis web app. The browser sends the selected image and trade sizing inputs to the Python server. The server validates the upload, calls the OpenAI Responses API with image input and a strict JSON schema, calculates risk-based lot size, and returns the result. Boma does not save uploaded images or analysis history.
+Boma analyzes trading-chart screenshots with the OpenAI API. The browser sends the image and trade-sizing inputs to the Python server; the server validates the upload, calls the Responses API using image input and structured output, calculates risk-based lot size, and returns the result. Boma does not retain uploaded images or analysis history.
 
 ## Run locally
 
-Requirements: Python 3.10 or newer and an OpenAI API key with API billing enabled.
+Requirements: Python 3.9 or newer, an OpenAI API key, and API billing enabled for the API project.
 
-1. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`.
+1. Copy .env.example to .env and set OPENAI_API_KEY to your secret API key.
 2. Start Boma from this directory:
 
-   ```sh
    python3 server.py
-   ```
 
-3. Open <http://127.0.0.1:8000>.
+3. Open http://127.0.0.1:8000.
 
-The API key stays on the server. Do not add it to `app.js` or any other browser file. Set `BOMA_OPENAI_MODEL` in `.env` to use another image-capable model available to your API project. The default is `gpt-5.4-mini`.
+The key stays on the server. Do not put it in app.js or another browser file. The default model is gpt-5.4-mini; set BOMA_OPENAI_MODEL to another image-capable model enabled for your API project if needed.
 
-## What works
+## Features
 
-- PNG, JPEG, and WEBP chart uploads, drag-and-drop, 10 MB upload limit, browser preview, and server-side content checks.
+- PNG, JPEG, and WEBP chart uploads with drag-and-drop, preview, 10 MB upload limit, and server-side validation.
 - Instrument and timeframe selection.
-- Actual image analysis through the OpenAI Responses API, with typed results for chart readability, directional bias, visible setup, candidate entry/stop/targets, observations, confirmation, and invalidation.
-- Live position sizing based on account balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot.
-- `/api/health` reports whether the server has an API key configured; `/api/analyze` performs the analysis.
+- Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
+- Position sizing from balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot.
+- /api/health reports whether a key is configured; /api/analyze performs analysis.
 
-## Important limits
+## Limits
 
-Chart levels are model interpretations of a static image. The model may misread prices or structure, and a screenshot does not contain live market data. Treat the analysis as educational information, verify every level and contract detail with your broker, and do not treat confidence as a probability of profit. Position sizing is only as accurate as the pip value and stop distance entered. The local server is intended for personal use; add authentication, HTTPS, rate limiting, and deployment-specific security before exposing it to the public internet.
+The model can misread a static chart screenshot, which has no live price data. Treat results as educational information, verify levels and contract details with your broker, and do not interpret confidence as a probability of profit. Position sizing is only as accurate as the pip value and stop distance entered. API usage may incur charges. This local server is intended for personal use; add authentication, HTTPS, rate limiting, and deployment-specific security before exposing it publicly.
