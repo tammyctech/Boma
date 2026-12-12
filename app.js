@@ -18,7 +18,10 @@ let liveLoading = false;
 let analysisPending = false;
 let liveSocket = null;
 let liveSocketTimer = null;
+let livePollTimer = null;
 let liveStreamConnected = false;
+let liveDataSource = 'Binance Spot';
+let loadedLiveInstrument = null;
 let liveLoadVersion = 0;
 let pendingLiveReload = false;
 let healthStatus = null;
@@ -42,17 +45,20 @@ function updateChartControls() {
   const entry = chartEntries[0];
   const uploaded = entry?.file;
   const liveMode = inputMode === 'live';
+  const isBtcUsdt = pairSelect.value === 'BTC/USDT';
+  const liveSourceLabel = isBtcUsdt ? 'BINANCE SPOT' : 'BIQUOTE · MT5 INDICATIVE';
+  document.querySelector('.live-source').innerHTML = `<i></i> ${liveSourceLabel} · LIVE`;
   analyzeButton.disabled = analysisPending || (liveMode ? liveCandles.length < 60 : !uploaded);
   analyzeButton.querySelector('span:first-child').textContent = analysisPending
     ? 'Analyzing live chart…'
-    : liveMode ? 'Analyze live BTC/USDT' : 'Analyze chart';
+    : liveMode ? `Analyze live ${pairSelect.value}` : 'Analyze chart';
   chartList.classList.toggle('hidden', liveMode);
   document.querySelector('#chart-upload-note').classList.toggle('hidden', liveMode);
   document.querySelector('#live-chart-panel').classList.toggle('hidden', !liveMode);
   document.querySelector('#privacy-note').innerHTML = liveMode
-    ? '<span>↗</span> Live BTC/USDT candles from Binance Spot · refreshed in real time.'
+    ? `<span>↗</span> Live ${pairSelect.value} candles · ${isBtcUsdt ? 'Binance Spot' : 'indicative MT5 broker feed; may differ from your broker'}.`
     : '<span>↗</span> Your screenshot is sent for analysis only when you choose Analyze.';
-  document.querySelector('#btc-mode-switch').classList.toggle('hidden', pairSelect.value !== 'BTC/USDT');
+  document.querySelector('#btc-mode-switch').classList.remove('hidden');
   document.querySelector('#live-mode-tab').classList.toggle('selected', liveMode);
   document.querySelector('#live-mode-tab').setAttribute('aria-selected', String(liveMode));
   document.querySelector('#screenshot-mode-tab').classList.toggle('selected', !liveMode);
@@ -60,13 +66,16 @@ function updateChartControls() {
   document.querySelector('#trading-style-field').classList.toggle('hidden', liveMode);
   document.querySelector('#analysis-method-field').classList.toggle('hidden', liveMode);
   document.querySelector('#live-method-note').classList.toggle('hidden', !liveMode);
-  document.querySelector('#pip-value-field').classList.toggle('hidden', liveMode);
+  if (liveMode) document.querySelector('#live-method-note').textContent = isBtcUsdt
+    ? 'Live analysis uses Binance Spot candles with EMA trend, RSI, and recent swing structure.'
+    : 'Live analysis uses an indicative MT5 feed with EMA trend, RSI, and swing structure. Quotes can differ from your broker.';
+  document.querySelector('#pip-value-field').classList.toggle('hidden', liveMode && isBtcUsdt);
   document.querySelector('#risk-description').textContent = liveMode
-    ? 'Estimate BTC size from your USD risk amount and the entry-to-stop gap.'
+    ? isBtcUsdt ? 'Estimate BTC quantity from your USD risk amount and the entry-to-stop gap.' : 'Estimate lots using the pip value you enter; contract specifications vary by broker.'
     : 'Work out a position size from your balance, stop distance, and broker’s pip value.';
-  document.querySelector('#stop-distance-unit').textContent = liveMode ? 'USDT' : 'pips';
+  document.querySelector('#stop-distance-unit').textContent = liveMode && isBtcUsdt ? 'USDT' : 'pips';
   document.querySelector('#risk-footnote').textContent = liveMode
-    ? 'BTC estimate assumes a USD account and BTC/USDT spot. Confirm exchange precision and fees before trading.'
+    ? isBtcUsdt ? 'BTC estimate assumes a USD account and BTC/USDT spot. Confirm exchange precision and fees before trading.' : 'Indicative prices may differ from your broker. Verify pip value, contract size, spreads, and execution before trading.'
     : 'An estimate only. Confirm pip value, contract size, and broker lot rules before trading.';
   updateApiBadge();
   updateSizing();
@@ -77,9 +86,9 @@ function updateChartControls() {
 
 function updateApiBadge() {
   if (inputMode === 'live') {
-    apiStatus.innerHTML = serverReachable ? '<i></i> BINANCE LIVE DATA' : healthChecked ? '<i></i> SERVER OFFLINE' : '<i></i> CHECKING LIVE DATA';
+    apiStatus.innerHTML = serverReachable ? `<i></i> ${pairSelect.value === 'BTC/USDT' ? 'BINANCE LIVE DATA' : 'LIVE INDICATIVE FEED'}` : healthChecked ? '<i></i> SERVER OFFLINE' : '<i></i> CHECKING LIVE DATA';
     apiStatus.classList.toggle('api-ready', serverReachable);
-    apiStatus.title = serverReachable ? 'Live BTC/USDT market candles. No AI API key is used for live mode.' : 'Boma could not reach its market-data function.';
+    apiStatus.title = serverReachable ? `${liveDataSource}. No AI API key is used for live mode.` : 'Boma could not reach its market-data function.';
     return;
   }
   if (!healthStatus) return;
@@ -106,6 +115,7 @@ function drawLiveChart() {
   const pixelRatio = window.devicePixelRatio || 1;
   const width = bounds.width;
   const height = 272;
+  const priceDigits = pairSelect.value === 'EUR/USD' || pairSelect.value === 'GBP/USD' ? 5 : pairSelect.value === 'USD/JPY' ? 3 : 2;
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
   canvas.style.height = `${height}px`;
@@ -128,7 +138,7 @@ function drawLiveChart() {
     const lineY = top + plotHeight * index / 4;
     const value = high - (high - low) * index / 4;
     context.beginPath(); context.moveTo(left, lineY); context.lineTo(right, lineY); context.stroke();
-    context.textAlign = 'right'; context.fillText(value.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}), width - 5, lineY);
+    context.textAlign = 'right'; context.fillText(value.toLocaleString('en-US', {minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits}), width - 5, lineY);
   }
   context.fillStyle = '#89948a';
   [0, Math.floor((candles.length - 1) / 2), candles.length - 1].forEach((index, labelIndex) => {
@@ -153,13 +163,15 @@ function drawLiveChart() {
   context.beginPath(); context.moveTo(left, y(current)); context.lineTo(right, y(current)); context.stroke(); context.setLineDash([]);
   const latest = candles[candles.length - 1];
   const priceNode = document.querySelector('#live-price');
-  priceNode.textContent = `$${current.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+  priceNode.textContent = `${pairSelect.value} ${current.toLocaleString('en-US', {minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits})}`;
   const localTime = new Date(latest.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-  document.querySelector('#live-feed-status').textContent = `${liveStreamConnected ? 'Binance live stream' : 'Binance candle snapshot'} · ${localTime}${latest.closed ? ' · closed' : ' · forming'}`;
+  document.querySelector('#live-feed-status').textContent = `${liveStreamConnected ? 'Binance live stream' : liveDataSource} · ${localTime}${latest.closed ? ' · closed' : ' · forming'}`;
 }
 
 function closeLiveStream() {
   clearTimeout(liveSocketTimer);
+  clearTimeout(livePollTimer);
+  livePollTimer = null;
   liveSocketTimer = null;
   if (liveSocket) {
     liveSocket.onclose = null;
@@ -171,13 +183,14 @@ function closeLiveStream() {
 
 function connectLiveStream(timeframe) {
   closeLiveStream();
+  if (pairSelect.value !== 'BTC/USDT') return;
   const interval = timeframe.toLowerCase();
   const socket = new WebSocket(`wss://data-stream.binance.vision/ws/btcusdt@kline_${interval}`);
   liveSocket = socket;
   socket.onopen = () => {
     if (liveSocket === socket) {
       liveStreamConnected = true;
-      document.querySelector('#live-feed-status').textContent = 'Binance live stream connected · updates are real time';
+      document.querySelector('#live-feed-status').textContent = 'Binance Spot stream connected · updates are real time';
     }
   };
   socket.onmessage = event => {
@@ -212,20 +225,29 @@ async function loadLiveCandles() {
   liveLoading = true;
   const loadVersion = ++liveLoadVersion;
   const timeframe = document.querySelector('#live-timeframe').value;
-  document.querySelector('#live-feed-status').textContent = 'Loading recent BTC/USDT candles…';
+  document.querySelector('#live-feed-status').textContent = `Loading recent ${pairSelect.value} candles…`;
   try {
-    const response = await fetch(`/api/market/candles?timeframe=${encodeURIComponent(timeframe)}`, {cache: 'no-store'});
+    const response = await fetch(`/api/market/candles?instrument=${encodeURIComponent(pairSelect.value)}&timeframe=${encodeURIComponent(timeframe)}`, {cache: 'no-store'});
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Could not load live market data.');
     if (loadVersion !== liveLoadVersion || inputMode !== 'live') return;
     liveCandles = payload.candles || [];
+    liveDataSource = payload.source || 'Live market data';
+    loadedLiveInstrument = pairSelect.value;
     drawLiveChart();
     connectLiveStream(timeframe);
     updateChartControls();
+    if (pairSelect.value !== 'BTC/USDT') {
+      livePollTimer = setTimeout(() => loadLiveCandles(), 20000);
+      document.querySelector('#live-feed-status').textContent += ' · refreshes every 20s';
+    }
   } catch (error) {
     if (loadVersion === liveLoadVersion) {
       document.querySelector('#live-feed-status').textContent = error.message || 'Live market data is unavailable.';
-      showToast(error.message || 'Could not connect to Binance Spot.');
+      showToast(error.message || 'Could not connect to the live market feed.');
+      if (pairSelect.value !== 'BTC/USDT' && inputMode === 'live') {
+        livePollTimer = setTimeout(() => loadLiveCandles(), 30000);
+      }
     }
   } finally {
     liveLoading = false;
@@ -234,7 +256,11 @@ async function loadLiveCandles() {
 }
 
 function setInputMode(mode, load = true) {
-  const nextMode = pairSelect.value === 'BTC/USDT' && mode === 'live' ? 'live' : 'screenshot';
+  const nextMode = mode === 'live' ? 'live' : 'screenshot';
+  if (loadedLiveInstrument !== pairSelect.value) {
+    liveCandles = [];
+    document.querySelector('#live-price').textContent = `Loading ${pairSelect.value}…`;
+  }
   if (nextMode !== inputMode && nextMode === 'live') {
     screenshotSizingDefaults = {
       stopDistance: document.querySelector('#stop-distance').value,
@@ -246,6 +272,9 @@ function setInputMode(mode, load = true) {
     screenshotSizingDefaults = null;
   }
   inputMode = nextMode;
+  currentAnalysis = null;
+  document.querySelector('#analysis-result').classList.add('hidden');
+  document.querySelector('#empty-preview').classList.remove('hidden');
   liveLoadVersion += 1;
   pendingLiveReload = false;
   updateChartControls();
@@ -253,7 +282,7 @@ function setInputMode(mode, load = true) {
   else closeLiveStream();
   const empty = document.querySelector('#empty-preview');
   empty.querySelector('p').textContent = inputMode === 'live'
-    ? 'Select Analyze live BTC/USDT to read current Binance Spot candles and build a rule-based plan.'
+    ? `Select Analyze live ${pairSelect.value} to read current market candles and build a rule-based plan.`
     : 'Upload a chart screenshot to receive a structured read of its visible levels and setup.';
 }
 
@@ -315,9 +344,12 @@ addChartCard('1H');
 
 document.querySelector('#live-mode-tab').addEventListener('click', () => setInputMode('live'));
 document.querySelector('#screenshot-mode-tab').addEventListener('click', () => setInputMode('screenshot'));
-pairSelect.addEventListener('change', () => setInputMode(pairSelect.value === 'BTC/USDT' ? 'live' : 'screenshot'));
+pairSelect.addEventListener('change', () => setInputMode('live'));
 document.querySelector('#live-timeframe').addEventListener('change', () => {
   liveCandles = [];
+  currentAnalysis = null;
+  document.querySelector('#analysis-result').classList.add('hidden');
+  document.querySelector('#empty-preview').classList.remove('hidden');
   liveLoadVersion += 1;
   pendingLiveReload = true;
   updateChartControls();
@@ -328,7 +360,7 @@ window.addEventListener('resize', drawLiveChart);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && inputMode === 'live' && !liveSocket && !liveLoading) loadLiveCandles();
 });
-setInputMode('screenshot', false);
+setInputMode('live');
 
 async function checkServer() {
   try {
@@ -390,13 +422,14 @@ function renderAnalysis(data) {
   setText('#second-target', `Target 2 · ${data.take_profit_2 || '—'}`);
   setText('#third-target', `Target 3 · ${data.take_profit_3 || 'Not justified'}`);
   setText('#risk-reward', data.risk_reward);
-  if (data.data_source === 'Binance Spot' && data.tradeable_setup) {
+  if (inputMode === 'live' && data.tradeable_setup) {
     const entryLow = Number(String(data.entry_low).replaceAll(',', ''));
     const entryHigh = Number(String(data.entry_high).replaceAll(',', ''));
     const stop = Number(String(data.stop_loss).replaceAll(',', ''));
     const stopGap = Math.abs((entryLow + entryHigh) / 2 - stop);
     if (Number.isFinite(stopGap) && stopGap > 0) {
-      document.querySelector('#stop-distance').value = stopGap.toFixed(2);
+      const pipSize = data.instrument_selected === 'USD/JPY' ? 0.01 : ['EUR/USD', 'GBP/USD'].includes(data.instrument_selected) ? 0.0001 : 0.01;
+      document.querySelector('#stop-distance').value = (data.instrument_selected === 'BTC/USDT' ? stopGap : stopGap / pipSize).toFixed(data.instrument_selected === 'BTC/USDT' ? 2 : 1);
       updateSizing();
     }
   }
@@ -431,7 +464,7 @@ analyzeButton.addEventListener('click', async () => {
       const response = await fetch('/api/analyze/live', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          instrument: 'BTC/USDT', timeframe: document.querySelector('#live-timeframe').value,
+          instrument: pairSelect.value, timeframe: document.querySelector('#live-timeframe').value,
           trading_style: document.querySelector('#trading-style').value,
           balance: document.querySelector('#balance').value, currency: document.querySelector('#currency').value,
           risk_percent: document.querySelector('#risk').value, stop_distance: document.querySelector('#stop-distance').value,
@@ -439,11 +472,11 @@ analyzeButton.addEventListener('click', async () => {
         }),
       });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Could not analyze live BTC/USDT candles.');
+      if (!response.ok) throw new Error(payload.error || `Could not analyze live ${pairSelect.value} candles.`);
       renderAnalysis(payload.analysis);
-      showToast('Live BTC/USDT analysis is ready. Verify the levels on your exchange.');
+      showToast(`Live ${pairSelect.value} analysis is ready. Verify the levels on your broker or exchange.`);
     } catch (error) {
-      showToast(error.message || 'Could not analyze live BTC/USDT candles.');
+      showToast(error.message || `Could not analyze live ${pairSelect.value} candles.`);
     } finally {
       clearInterval(progressTimer);
       analysisPending = false;
@@ -655,14 +688,15 @@ function updateSizing() {
   const currency = document.querySelector('#currency').value;
   const amount = balance * risk / 100;
   const liveMode = inputMode === 'live';
-  const size = liveMode ? (currency === 'USD' && stop ? amount / stop : 0) : (stop && pipValue ? amount / (stop * pipValue) : 0);
+  const liveBtcUsdt = liveMode && pairSelect.value === 'BTC/USDT';
+  const size = liveBtcUsdt ? (currency === 'USD' && stop ? amount / stop : 0) : (stop && pipValue ? amount / (stop * pipValue) : 0);
   document.querySelector('#currency-label').textContent = currency;
   document.querySelector('#pip-currency').textContent = currency;
-  document.querySelector('#lot-size').innerHTML = liveMode
+  document.querySelector('#lot-size').innerHTML = liveBtcUsdt
     ? `${currency === 'USD' ? size.toFixed(6) : '—'} <small>BTC</small>`
     : `${size.toFixed(2)} <small>lots</small>`;
   document.querySelector('#pip-help').textContent = liveMode
-    ? currency === 'USD' ? 'USD risk amount ÷ stop distance in USDT' : 'Switch account currency to USD to estimate BTC size'
+    ? liveBtcUsdt ? currency === 'USD' ? 'USD risk amount ÷ stop distance in USDT' : 'Switch account currency to USD to estimate BTC size' : 'Risk amount ÷ stop pips ÷ your pip value per lot'
     : 'Using your pip value per standard lot';
   document.querySelector('#risk-amount').textContent = `${currency} ${amount.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 }
