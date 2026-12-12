@@ -32,7 +32,7 @@ Vercel's standard function request body limit is 4.5 MB, so Boma limits screensh
 
 - One PNG, JPEG, or WEBP chart screenshot per analysis, with drag-and-drop, preview, a selected timeframe, and a 4 MB upload limit.
 - Configurable AI provider: OpenAI for regular use or OpenRouter's free NVIDIA vision model for evaluation.
-- Instrument and timeframe selection, including seconds, minutes, hours, and daily charts.
+- Instrument and timeframe selection, including EUR/USD, GBP/USD, USD/JPY, Gold/USD, BTC/USD, BTC/USDT, seconds, minutes, hours, and daily charts.
 - Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).
 - Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
 - A server-side no-trade gate hides entry/stop/target levels when the model reports an unreadable chart, neutral bias, or missing critical levels.

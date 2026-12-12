@@ -73,12 +73,14 @@ def normalize_instrument(value: str) -> str | None:
     aliases = {
         "EURUSD": "EUR/USD", "GBPUSD": "GBP/USD", "USDJPY": "USD/JPY",
         "XAUUSD": "XAU/USD", "GOLDUSD": "XAU/USD", "BTCUSD": "BTC/USD",
-        "BITCOINUSD": "BTC/USD",
+        "BITCOINUSD": "BTC/USD", "BTCUSDT": "BTC/USDT", "BITCOINUSDT": "BTC/USDT",
     }
     if compact in aliases:
         return aliases[compact]
     if ("GOLD" in text or "XAU" in text) and ("USD" in text or "DOLLAR" in text):
         return "XAU/USD"
+    if ("BITCOIN" in text or "BTC" in text) and ("USDT" in compact or "TETHER" in text):
+        return "BTC/USDT"
     if ("BITCOIN" in text or "BTC" in text) and ("USD" in text or "DOLLAR" in text):
         return "BTC/USD"
     for symbol in ("EUR/USD", "GBP/USD", "USD/JPY"):
@@ -463,7 +465,7 @@ class BomaHandler(BaseHTTPRequestHandler):
                 "stop_distance": self.number(fields.get("stop_distance"), "stop distance", 0.1, 1_000_000),
                 "pip_value": self.number(fields.get("pip_value"), "pip value", 0.01, 1_000_000),
             }
-            instrument = self.choice(fields.get("instrument", "EUR/USD"), ("EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD", "BTC/USD"), "instrument")
+            instrument = self.choice(fields.get("instrument", "EUR/USD"), ("EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD", "BTC/USD", "BTC/USDT"), "instrument")
             trading_style = self.choice(fields.get("trading_style", "Day trading"), ("Scalping", "Day trading", "Swing trading", "Position trading"), "trade horizon")
             analysis_method = self.choice(fields.get("analysis_method", "Price action"), ("Price action", "Support and resistance", "Trend following", "Breakout trading", "Smart Money Concepts (SMC)", "Indicator-based"), "analysis method")
             result = analyze_chart(images, instrument, timeframes, trading_style, analysis_method, account)

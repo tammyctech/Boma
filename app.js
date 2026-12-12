@@ -116,7 +116,7 @@ function setText(selector, value, fallback = '—') {
 
 function renderAnalysis(data) {
   currentAnalysis = data;
-  const symbol = { 'EUR/USD': '€', 'GBP/USD': '£', 'USD/JPY': '¥', 'XAU/USD': 'Au', 'BTC/USD': '₿' }[data.instrument_selected] || '•';
+  const symbol = { 'EUR/USD': '€', 'GBP/USD': '£', 'USD/JPY': '¥', 'XAU/USD': 'Au', 'BTC/USD': '₿', 'BTC/USDT': '₿' }[data.instrument_selected] || '•';
   setText('#pair-symbol', symbol);
   setText('#result-pair', data.instrument_selected.replace('/', ' / '));
   const selectedTimeframes = data.timeframes || [data.timeframe];
