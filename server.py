@@ -232,6 +232,9 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         "text": {"format": {"type": "json_schema", "name": "boma_chart_analysis", "strict": True, "schema": SCHEMA}},
         "max_output_tokens": 4000,
     }
+    if provider == "openrouter":
+        # Keep the free model router, but favor the quickest serving provider for its selection.
+        payload["provider"] = {"sort": "throughput"}
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     if provider == "openrouter":
         headers["X-Title"] = "Boma Chart Analysis"

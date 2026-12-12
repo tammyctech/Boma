@@ -174,7 +174,13 @@ analyzeButton.addEventListener('click', async () => {
   form.append('stop_distance', document.querySelector('#stop-distance').value);
   form.append('pip_value', document.querySelector('#pip-value').value);
   analyzeButton.disabled = true;
-  analyzeButton.querySelector('span:first-child').textContent = 'Reading chart…';
+  const analyzeLabel = analyzeButton.querySelector('span:first-child');
+  const analysisStartedAt = Date.now();
+  analyzeLabel.textContent = 'Analyzing chart…';
+  const progressTimer = setInterval(() => {
+    const elapsedSeconds = Math.floor((Date.now() - analysisStartedAt) / 1000);
+    analyzeLabel.textContent = `Analyzing chart · ${elapsedSeconds}s`;
+  }, 1000);
   try {
     const response = await fetch('/api/analyze', {method: 'POST', body: form});
     const responseText = await response.text();
@@ -190,8 +196,9 @@ analyzeButton.addEventListener('click', async () => {
   } catch (error) {
     showToast(error.message || 'Could not reach Boma. Check that the server is running.');
   } finally {
+    clearInterval(progressTimer);
     analyzeButton.disabled = !chartEntries.some(entry => entry.file);
-    analyzeButton.querySelector('span:first-child').textContent = 'Analyze chart';
+    analyzeLabel.textContent = 'Analyze chart';
   }
 });
 
