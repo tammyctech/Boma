@@ -5,7 +5,6 @@ const uploadVisual = document.querySelector('#upload-visual');
 const dropCopy = document.querySelector('.drop-copy');
 const toast = document.querySelector('#toast');
 const apiStatus = document.querySelector('#api-status');
-const topApiStatus = document.querySelector('#top-api-status');
 const journalModal = document.querySelector('#journal-modal');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
@@ -53,12 +52,10 @@ async function checkServer() {
     const response = await fetch('/api/health');
     const status = await response.json();
     apiStatus.innerHTML = `<i></i> ${status.configured ? 'API KEY SET' : 'ADD API KEY'}`;
-    topApiStatus.innerHTML = `<i></i> ${status.configured ? 'OpenAI API configured' : 'OpenAI API key required'}`;
     apiStatus.classList.toggle('api-ready', status.configured);
     if (!status.configured) apiStatus.title = 'Set OPENAI_API_KEY in .env and restart Boma.';
   } catch {
     apiStatus.innerHTML = '<i></i> SERVER OFFLINE';
-    topApiStatus.innerHTML = '<i></i> Server offline';
     apiStatus.title = 'Run python3 server.py to start Boma.';
   }
 }
@@ -268,6 +265,15 @@ document.querySelector('#clear-journal').addEventListener('click', () => {
   renderJournal();
 });
 updateJournalCount();
+
+document.querySelectorAll('.bottom-nav-item').forEach(link => link.addEventListener('click', () => {
+  document.querySelectorAll('.bottom-nav-item').forEach(item => {
+    item.classList.remove('active');
+    item.removeAttribute('aria-current');
+  });
+  link.classList.add('active');
+  link.setAttribute('aria-current', 'page');
+}));
 
 function updateSizing() {
   const balance = Math.max(0, Number(document.querySelector('#balance').value) || 0);

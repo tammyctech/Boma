@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f5f5f0" />
   <meta name="description" content="A thoughtful workspace for reviewing trading charts, planning risk, and keeping a trade journal." />
   <title>Boma — Trading intelligence</title>
+  <link rel="icon" type="image/svg+xml" href="boma-mark.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -14,23 +15,8 @@
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar">
-      <a class="brand" href="#" aria-label="Boma home"><span class="brand-mark"><i></i><i></i><i></i></span><span>boma<span class="brand-dot">.</span></span></a>
-      <div class="workspace-label">PERSONAL WORKSPACE</div>
-      <nav class="main-nav" aria-label="Main navigation">
-        <a class="nav-item active" href="#analysis"><span class="nav-icon grid-icon">▦</span> Analysis <span class="nav-count">01</span></a>
-        <a class="nav-item" href="#journal" id="journal-link"><span class="nav-icon">◷</span> Trade journal <span class="journal-count hidden" id="journal-count">0</span></a>
-        <a class="nav-item" href="#learn"><span class="nav-icon">⌘</span> Learn</a>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="plan-card"><div class="plan-head"><span class="plan-spark">✳</span><span>UPLOAD PRIVACY</span></div><p class="privacy-card-copy">Screenshots are sent to OpenAI for analysis. Boma does not retain them.</p></div>
-        <a class="nav-item settings" href="#settings"><span class="nav-icon">⚙</span> Settings</a>
-        <div class="profile"><div class="avatar">B</div><div class="profile-copy"><b>Local workspace</b><span>No account required</span></div></div>
-      </div>
-    </aside>
-
     <main class="main-content" id="analysis">
-      <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <b>Chart analysis</b></div><div class="top-actions"><span class="market-status" id="top-api-status"><i></i> Checking service</span></div></header>
+      <header class="topbar"><div class="topbar-leading"><a class="brand" href="#analysis" aria-label="Boma home"><img class="brand-mark" src="boma-mark.svg" alt="" width="32" height="32"><span class="brand-word">boma<span class="brand-dot">.</span></span></a><div class="breadcrumb"><span>PERSONAL WORKSPACE</span><b>Chart analysis</b></div></div></header>
       <section class="page-intro"><div><div class="eyebrow"><span class="eyebrow-line"></span> BOMA <span class="intro-divider">/</span> CHART DESK</div><h1>A clearer read<br><span>before the trade.</span></h1><p>Bring your chart. Build a plan around what’s visible, then decide for yourself.</p></div><div class="session-chip"><span class="session-icon">⌁</span><div><b>Screenshot analysis</b><small>Static chart · no live prices</small></div></div></section>
 
       <div class="dashboard-grid">
@@ -62,13 +48,19 @@
           </div>
         </section>
 
-        <section class="panel sizing-panel"><div class="panel-title-row"><div><div class="section-kicker">03 <span>·</span> RISK MANAGEMENT</div><h2>Size the risk first</h2></div><span class="calc-icon">⌗</span></div><p class="panel-description">Work out a position size from your balance, stop distance, and broker’s pip value.</p><div class="calc-inputs"><label><span>ACCOUNT BALANCE</span><div class="input-box"><input id="balance" type="number" min="1" value="10000"><small id="currency-label">USD</small></div></label><label><span>RISK PER TRADE</span><div class="input-box"><input id="risk" type="number" min="0.1" max="10" step="0.1" value="1"><small>%</small></div></label><label><span>STOP DISTANCE</span><div class="input-box"><input id="stop-distance" type="number" min="0.1" value="25"><small>pips</small></div></label><label><span>ACCOUNT CURRENCY</span><div class="select-wrap"><select id="currency"><option>USD</option><option>EUR</option><option>GBP</option><option>NGN</option></select><span>⌄</span></div></label><label><span>PIP VALUE / LOT</span><div class="input-box"><input id="pip-value" type="number" min="0.01" step="0.01" value="10"><small id="pip-currency">USD</small></div></label></div><div class="calc-output"><div><span>ESTIMATED POSITION SIZE</span><small id="pip-help">Using your pip value per standard lot</small></div><b id="lot-size">0.40 <small>lots</small></b></div><div class="risk-callout"><span>↗</span><p>Planned loss at stop: <b id="risk-amount">$100</b></p></div><div class="calc-footnote">An estimate only. Confirm pip value, contract size, and broker lot rules before trading.</div></section>
+        <section class="panel sizing-panel" id="risk-management"><div class="panel-title-row"><div><div class="section-kicker">03 <span>·</span> RISK MANAGEMENT</div><h2>Size the risk first</h2></div><span class="calc-icon">⌗</span></div><p class="panel-description">Work out a position size from your balance, stop distance, and broker’s pip value.</p><div class="calc-inputs"><label><span>ACCOUNT BALANCE</span><div class="input-box"><input id="balance" type="number" min="1" value="10000"><small id="currency-label">USD</small></div></label><label><span>RISK PER TRADE</span><div class="input-box"><input id="risk" type="number" min="0.1" max="10" step="0.1" value="1"><small>%</small></div></label><label><span>STOP DISTANCE</span><div class="input-box"><input id="stop-distance" type="number" min="0.1" value="25"><small>pips</small></div></label><label><span>ACCOUNT CURRENCY</span><div class="select-wrap"><select id="currency"><option>USD</option><option>EUR</option><option>GBP</option><option>NGN</option></select><span>⌄</span></div></label><label><span>PIP VALUE / LOT</span><div class="input-box"><input id="pip-value" type="number" min="0.01" step="0.01" value="10"><small id="pip-currency">USD</small></div></label></div><div class="calc-output"><div><span>ESTIMATED POSITION SIZE</span><small id="pip-help">Using your pip value per standard lot</small></div><b id="lot-size">0.40 <small>lots</small></b></div><div class="risk-callout"><span>↗</span><p>Planned loss at stop: <b id="risk-amount">$100</b></p></div><div class="calc-footnote">An estimate only. Confirm pip value, contract size, and broker lot rules before trading.</div></section>
 
-        <section class="panel checklist-panel"><div class="panel-title-row"><div><div class="section-kicker">A BETTER HABIT</div><h2>Before you place a trade</h2></div><span class="check-icon">✓</span></div><div class="checklist"><div><span>01</span><p>Know your <b>invalidation point</b></p><i>○</i></div><div><span>02</span><p>Keep risk within your <b>plan</b></p><i>○</i></div><div><span>03</span><p>Wait for your <b>confirmation</b></p><i>○</i></div></div><div class="disclaimer"><span>ⓘ</span> Boma is an educational tool, not financial advice. Trading involves risk.</div></section>
+        <section class="panel checklist-panel" id="trade-checklist"><div class="panel-title-row"><div><div class="section-kicker">A BETTER HABIT</div><h2>Before you place a trade</h2></div><span class="check-icon">✓</span></div><div class="checklist"><div><span>01</span><p>Know your <b>invalidation point</b></p><i>○</i></div><div><span>02</span><p>Keep risk within your <b>plan</b></p><i>○</i></div><div><span>03</span><p>Wait for your <b>confirmation</b></p><i>○</i></div></div><div class="disclaimer"><span>ⓘ</span> Boma is an educational tool, not financial advice. Trading involves risk.</div></section>
       </div>
-      <footer><span>© 2026 Boma</span><span>Built for clearer decisions <i>✳</i></span><a href="#learn">How Boma works ↗</a></footer>
+      <footer><span>© 2026 Boma</span><span>Built for clearer decisions <i>✳</i></span><a href="#trade-checklist">How Boma works ↗</a></footer>
     </main>
   </div>
+  <nav class="bottom-nav" aria-label="Main navigation">
+    <a class="bottom-nav-item active" href="#analysis" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg><span>Analysis</span></a>
+    <a class="bottom-nav-item" href="#journal" id="journal-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.75h10A2.25 2.25 0 0 1 19.25 7v13H7A2.25 2.25 0 0 1 4.75 17.75V7A2.25 2.25 0 0 1 7 4.75Z"/><path d="M8 8h8M8 12h8M8 16h5M7 4.75v15.5"/></svg><span>Journal</span><span class="journal-count hidden" id="journal-count">0</span></a>
+    <a class="bottom-nav-item" href="#risk-management"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 7.5h8M8 11.5h2m4 0h2M8 15.5h2m4 0h2"/></svg><span>Risk sizing</span></a>
+    <a class="bottom-nav-item" href="#trade-checklist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 12.5 2.5 2.5 5.75-6M5 5.75h14v13.5H5z"/><path d="M9 3.75h6"/></svg><span>Checklist</span></a>
+  </nav>
   <div class="toast" id="toast" role="status"></div>
   <div class="journal-modal hidden" id="journal-modal" role="dialog" aria-modal="true" aria-labelledby="journal-title">
     <div class="journal-backdrop" data-close-journal></div>
