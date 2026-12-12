@@ -40,7 +40,18 @@ Vercel's standard function request body limit is 4.5 MB, so Boma limits screensh
 - A server-side no-trade gate separates directional bias from an actionable plan; it requires confirmed pair/timeframe labels, valid directional stop/target levels, and at least 1:2 calculated risk-to-reward before displaying BUY or SELL.
 - Position sizing from balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot; the app caps risk at 1% per trade.
 - On-device trade journal for saving plans, tracking outcome and realized P/L, and adding notes.
+- Optional authenticated Exness MT4/MT5 execution bridge: Boma queues a user-confirmed order, and a platform-specific desktop EA validates broker symbol, lot limits, margin, stop distance, and estimated risk before sending.
 - /api/health reports whether an AI key is configured; /api/analyze handles screenshots; /api/market/candles and /api/analyze/live support the listed live pairs.
+
+## MetaTrader order bridge
+
+The bridge is off until configured. It requires an Upstash Redis REST database and a private `BOMA_TRADE_BRIDGE_TOKEN`. In Vercel, set `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `BOMA_TRADE_BRIDGE_TOKEN` as encrypted environment variables. Use a long random token (for example, generate one with `openssl rand -hex 32`); enter that same token in Boma's ticket and the EA inputs. Keep all three secrets out of browser code and Git.
+
+Install `metatrader/BomaBridgeMT4.mq4` only in MT4 and `metatrader/BomaBridgeMT5.mq5` only in MT5. Compile the matching file in MetaEditor, attach it once to a chart in the corresponding desktop terminal, set the Boma deployment URL and bridge token, and allow that exact HTTPS URL under the terminal's Expert Advisors WebRequest settings. Keep the terminal open and connected. Web and mobile MetaTrader terminals cannot run these EAs.
+
+Both EAs refuse real-account orders by default. First use an Exness demo account and leave `AllowLiveOrders=false`. After verifying the terminal logs and ticket behavior, the user may explicitly enable real-account orders in the EA inputs. Every ticket still needs confirmation in Boma. Market orders use the latest terminal quote; limit and stop orders use the reviewed entry. The EA rejects repeated tickets, invalid stops, unsupported symbols, broker lot-rule violations, insufficient margin, and estimated stop losses above the selected 1% maximum. Slippage, spread changes, commissions, gaps, and broker execution can still change the actual loss.
+
+The account's actual broker symbol must be entered in the Boma ticket (for example, a symbol with a broker suffix). Never assume BTC/USDT is interchangeable with BTC/USD. The terminal is authoritative for its contract and quote; screenshot plans may be stale and must be checked before sending.
 
 ## Limits
 

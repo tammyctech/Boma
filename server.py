@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime
+import hmac
 import json
+import math
 import mimetypes
 import os
 import re
@@ -14,6 +16,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+import uuid
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,6 +53,27 @@ MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 SUPPORTED_TIMEFRAMES = ("10s", "1m", "5m", "15m", "30m", "1H", "4H", "1D")
 LIVE_INTERVALS = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "1h", "4H": "4h", "1D": "1d"}
 LIVE_SYMBOLS = {"EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "USD/JPY": "USDJPY", "XAU/USD": "XAUUSD", "BTC/USD": "BTCUSD", "BTC/USDT": "BTCUSDT"}
+
+
+def redis_command(*parts):
+    redis_url = os.environ.get("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
+    redis_token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    if not redis_url or not redis_token:
+        raise RuntimeError("Trading bridge storage is not configured. Add Upstash Redis URL and token in Vercel settings.")
+    request = urllib.request.Request(
+        redis_url,
+        data=json.dumps([str(part) for part in parts]).encode("utf-8"),
+        headers={"Authorization": f"Bearer {redis_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+        raise RuntimeError("Could not reach the trade-ticket queue. Try again shortly.") from error
+    if not isinstance(payload, dict) or payload.get("error"):
+        raise RuntimeError("Trade-ticket storage rejected the request.")
+    return payload.get("result")
 
 
 def ai_provider_config():
@@ -605,6 +629,12 @@ class BomaHandler(BaseHTTPRequestHandler):
             except RuntimeError as error:
                 self.send_json(503, {"error": str(error)})
             return
+        if path == "/api/trading/next":
+            self.do_trade_next()
+            return
+        if path == "/api/trading/status":
+            self.do_trade_status()
+            return
         relative = unquote(path.lstrip("/")) or "index.html"
         target = (ROOT / relative).resolve()
         if ROOT not in target.parents and target != ROOT:
@@ -624,6 +654,12 @@ class BomaHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/trading/intents":
+            self.do_trade_intent()
+            return
+        if path == "/api/trading/ack":
+            self.do_trade_ack()
+            return
         if path in ("/api/analyze/live", "/api/analyze-live"):
             self.do_live_analysis()
             return
@@ -738,13 +774,175 @@ class BomaHandler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             self.send_json(500, {"error": "Unexpected live-analysis error. Try again."})
 
+    def require_trade_bridge(self) -> bool:
+        expected = os.environ.get("BOMA_TRADE_BRIDGE_TOKEN", "").strip()
+        provided = self.headers.get("X-Boma-Trade-Token", "").strip()
+        if not expected:
+            self.send_json(503, {"error": "Trade bridge is not configured. Add its token in Vercel settings."})
+            return False
+        if not hmac.compare_digest(expected, provided):
+            self.send_json(403, {"error": "Trade bridge key is incorrect."})
+            return False
+        return True
+
+    def read_trade_payload(self) -> dict:
+        raw_length = self.headers.get("Content-Length", "0")
+        if not raw_length.isdigit() or int(raw_length) <= 0 or int(raw_length) > 16 * 1024:
+            raise ValueError("The trade request is invalid.")
+        payload = json.loads(self.rfile.read(int(raw_length)).decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("The trade request is invalid.")
+        return payload
+
+    @staticmethod
+    def redis_text(value):
+        if value is None:
+            return None
+        if isinstance(value, bytes):
+            return value.decode("utf-8")
+        return str(value)
+
+    def do_trade_intent(self):
+        if not self.require_trade_bridge():
+            return
+        try:
+            payload = self.read_trade_payload()
+            platform = self.choice(payload.get("platform", ""), ("MT4", "MT5"), "MetaTrader platform")
+            instrument = self.choice(payload.get("instrument", ""), tuple(LIVE_SYMBOLS), "trading pair")
+            direction = self.choice(payload.get("direction", ""), ("BUY", "SELL"), "trade direction")
+            order_type = self.choice(payload.get("order_type", ""), ("MARKET", "LIMIT", "STOP"), "order type")
+            broker_symbol = str(payload.get("broker_symbol", "")).strip()
+            if not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", broker_symbol):
+                raise ValueError("Enter the exact broker symbol shown in MetaTrader.")
+            entry = self.number(str(payload.get("entry", "")), "entry price", 0.00000001, 1_000_000_000)
+            stop = self.number(str(payload.get("stop_loss", "")), "stop-loss price", 0.00000001, 1_000_000_000)
+            target = self.number(str(payload.get("take_profit", "")), "take-profit price", 0.00000001, 1_000_000_000)
+            lots = self.number(str(payload.get("lots", "")), "lot size", 0.00000001, 1000)
+            balance = self.number(str(payload.get("balance", "")), "account balance", 0.01, 1_000_000_000)
+            risk_percent = self.number(str(payload.get("risk_percent", "")), "risk percentage", 0.1, 1)
+            if direction == "BUY":
+                risk_distance, reward_distance = entry - stop, target - entry
+            else:
+                risk_distance, reward_distance = stop - entry, entry - target
+            if risk_distance <= 0 or reward_distance <= 0:
+                raise ValueError("The stop and target must be on the correct side of the entry.")
+            if reward_distance / risk_distance < 2:
+                raise ValueError("The selected take-profit must keep risk-to-reward at 1:2 or better.")
+            ticket_id = uuid.uuid4().hex[:24]
+            ticket = {
+                "id": ticket_id, "platform": platform, "instrument": instrument,
+                "broker_symbol": broker_symbol, "direction": direction, "order_type": order_type,
+                "entry": entry, "stop_loss": stop, "take_profit": target, "lots": lots,
+                "balance": balance, "risk_percent": risk_percent,
+                "created_at": int(time.time()), "status": "queued",
+            }
+            ticket_key = f"boma:trade:ticket:{ticket_id}"
+            redis_command("SET", ticket_key, json.dumps(ticket, separators=(",", ":")), "EX", 86400)
+            redis_command("SET", f"boma:trade:status:{ticket_id}", json.dumps({"status": "queued", "message": "Waiting for the matching MetaTrader terminal."}), "EX", 86400)
+            redis_command("LPUSH", f"boma:trade:queue:{platform}", ticket_id)
+            self.send_json(201, {"id": ticket_id, "status": "queued", "platform": platform})
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(400, {"error": "Send the trade ticket as valid JSON."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self.send_json(500, {"error": "Could not queue this trade ticket."})
+
+    def do_trade_next(self):
+        if not self.require_trade_bridge():
+            return
+        try:
+            query = parse_qs(urlparse(self.path).query)
+            platform = self.choice(query.get("platform", [""])[0], ("MT4", "MT5"), "MetaTrader platform")
+            active_key, queue_key = f"boma:trade:active:{platform}", f"boma:trade:queue:{platform}"
+            lease_script = "local id=redis.call('GET',KEYS[1]); if id then redis.call('EXPIRE',KEYS[1],600); return id end; id=redis.call('RPOP',KEYS[2]); if id then redis.call('SET',KEYS[1],id,'EX',600) end; return id"
+            ticket_id = self.redis_text(redis_command("EVAL", lease_script, 2, active_key, queue_key))
+            if not ticket_id:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "4")
+                self.end_headers()
+                self.wfile.write(b"WAIT")
+                return
+            ticket_raw = self.redis_text(redis_command("GET", f"boma:trade:ticket:{ticket_id}"))
+            if not ticket_raw:
+                raise RuntimeError("The pending ticket expired. Submit a fresh order from Boma.")
+            ticket = json.loads(ticket_raw)
+            values = ["TICKET", ticket["id"], ticket["broker_symbol"], ticket["direction"], ticket["order_type"], ticket["entry"], ticket["stop_loss"], ticket["take_profit"], ticket["lots"], ticket["balance"], ticket["risk_percent"]]
+            body = "|".join(str(value) for value in values).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self.send_json(500, {"error": "Could not retrieve a trade ticket."})
+
+    def do_trade_ack(self):
+        if not self.require_trade_bridge():
+            return
+        try:
+            payload = self.read_trade_payload()
+            platform = self.choice(payload.get("platform", ""), ("MT4", "MT5"), "MetaTrader platform")
+            ticket_id = str(payload.get("id", ""))
+            if not re.fullmatch(r"[a-f0-9]{24}", ticket_id):
+                raise ValueError("The trade ticket ID is invalid.")
+            status = self.choice(payload.get("status", ""), ("sent", "rejected"), "execution status")
+            message = re.sub(r"[^A-Za-z0-9 .,;:_/-]", "", str(payload.get("message", "")))[:180]
+            status_json = json.dumps({"status": status, "message": message, "updated_at": int(time.time())}, separators=(",", ":"))
+            ack_script = "if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end; redis.call('DEL',KEYS[1]); redis.call('SET',KEYS[2],ARGV[2],'EX',86400); return 1"
+            accepted = redis_command("EVAL", ack_script, 2, f"boma:trade:active:{platform}", f"boma:trade:status:{ticket_id}", ticket_id, status_json)
+            if int(accepted or 0) != 1:
+                raise ValueError("This ticket is no longer active on that MetaTrader terminal.")
+            self.send_json(200, {"ok": True, "status": status})
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(400, {"error": "Send the execution response as valid JSON."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self.send_json(500, {"error": "Could not acknowledge this trade ticket."})
+
+    def do_trade_status(self):
+        if not self.require_trade_bridge():
+            return
+        try:
+            query = parse_qs(urlparse(self.path).query)
+            ticket_id = query.get("id", [""])[0]
+            if not re.fullmatch(r"[a-f0-9]{24}", ticket_id):
+                raise ValueError("The trade ticket ID is invalid.")
+            status_raw = self.redis_text(redis_command("GET", f"boma:trade:status:{ticket_id}"))
+            if not status_raw:
+                self.send_json(404, {"error": "Trade ticket not found or expired."})
+                return
+            self.send_json(200, json.loads(status_raw))
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self.send_json(500, {"error": "Could not read trade status."})
+
     @staticmethod
     def number(value: str | None, label: str, minimum: float, maximum: float) -> float:
         try:
             number = float(value or "")
         except ValueError as error:
             raise ValueError(f"Enter a valid {label}.") from error
-        if not (minimum <= number <= maximum):
+        if not math.isfinite(number) or not (minimum <= number <= maximum):
             raise ValueError(f"{label.capitalize()} must be between {minimum:g} and {maximum:g}.")
         return number
 

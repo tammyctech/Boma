@@ -23,6 +23,9 @@
 .signal-tag.no-trade{color:#e0b974}
 @media(max-width:420px){.strategy-selects{grid-template-columns:1fr}.strategy-selects .select-wrap select{font-size:10px}}
 
+.trade-submit{width:100%;padding:11px 13px;border:1px solid #466c4e;border-radius:5px;background:#1b3823;color:#c5f1cb;font:600 11px var(--sans);cursor:pointer;margin-top:9px}.trade-submit:hover:not(:disabled){background:#24472d}.trade-submit:disabled{opacity:.55;cursor:wait}.trade-dialog{width:min(520px,100%);padding-bottom:18px}.trade-form{display:grid;gap:11px;padding:0 23px 16px;overflow:auto}.trade-form label{display:grid;gap:5px;min-width:0}.trade-form label>span{font:8px var(--mono);letter-spacing:.6px;color:#91a096}.trade-form input,.trade-form select{width:100%;height:36px;padding:8px 9px;border:1px solid #34433a;border-radius:5px;background:#0c1410;color:#e6eee8;font:11px var(--mono);outline:none}.trade-form input:focus,.trade-form select:focus{border-color:#7aab80}.trade-form-row{display:grid;grid-template-columns:1fr 1fr;gap:9px}.trade-ticket-levels{display:grid;grid-template-columns:1fr 1fr;gap:9px}.trade-ticket-levels label:last-child{grid-column:1/-1;grid-template-columns:1fr 1.5fr;align-items:center}.trade-confirm{display:flex!important;grid-template-columns:auto 1fr;gap:9px!important;align-items:flex-start;padding:11px;border:1px solid #493b29;border-radius:5px;background:#1b1912}.trade-confirm input{width:15px;height:15px;flex:0 0 15px;accent-color:#729d68}.trade-confirm span{font:10px/1.5 var(--sans)!important;letter-spacing:0!important;color:#d8cba9!important}.trade-status{min-height:32px;margin:0;padding:9px;background:#101814;border:1px solid #29382f;border-radius:5px;color:#b1c3b5;font:10px/1.45 var(--sans)}
+@media(max-width:480px){.trade-form{padding-left:15px;padding-right:15px}.trade-form-row{grid-template-columns:1fr}.trade-ticket-levels{grid-template-columns:1fr}.trade-ticket-levels label:last-child{grid-column:auto;grid-template-columns:1fr}.trade-dialog .journal-header{padding-left:15px;padding-right:15px}}
+
 /* Boma chart desk: warm paper, disciplined green, and clear visual hierarchy. */
 :root{
   --bg:#f4f5f1;
@@ -146,9 +149,9 @@ body{background:var(--bg);color:var(--text);font-size:14px;letter-spacing:-.01em
 .level small{color:#8a938a;font-size:8px}
 .stop-level b{color:#a4564d}
 .target-level b{color:#47734e}
-.rr-row{border-color:#edf0eb;color:#737f74;font-size:8px}
+.rr-row{border-color:#edf0eb;background:#f6f7f3;color:#737f74;font-size:8px}
 .rr-row b{color:#344c39;font:500 10px var(--mono)}
-.reasoning{border-color:#edf0eb;gap:9px;padding:10px 0}
+.reasoning{background:#f6f7f3;border:1px solid #e5e9e1;border-radius:6px;gap:9px;padding:10px}
 .reason-icon{color:#5d805d}
 .reasoning b{color:#3b483e;font-size:10px}
 .reasoning p{color:#6f7a70;font-size:10px;line-height:1.55}

@@ -5,6 +5,7 @@ const toast = document.querySelector('#toast');
 const apiStatus = document.querySelector('#api-status');
 const journalModal = document.querySelector('#journal-modal');
 const riskModal = document.querySelector('#risk-modal');
+const tradeModal = document.querySelector('#trade-modal');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
 const chartTimeframes = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
@@ -404,6 +405,7 @@ function renderAnalysis(data) {
   const direction = data.direction;
   const hasDirection = Boolean(data.directional_setup ?? data.tradeable_setup);
   const fullyVerified = Boolean(data.tradeable_setup);
+  document.querySelector('#trade-button').hidden = !fullyVerified;
   const decision = !fullyVerified ? 'WAIT' : direction === 'bullish' ? 'BUY' : 'SELL';
   setText('#decision-label', 'TRADE DECISION');
   setText('#bias', decision);
@@ -448,6 +450,115 @@ function renderAnalysis(data) {
   document.querySelector('#analysis-result').classList.remove('hidden');
   document.querySelector('#analysis-result').scrollTop = 0;
 }
+
+function numericLevel(value) {
+  return Number(String(value ?? '').replaceAll(',', '').match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
+}
+
+function openTradeTicket() {
+  if (!currentAnalysis?.tradeable_setup) return;
+  const data = currentAnalysis;
+  const entryLow = numericLevel(data.entry_low);
+  const entryHigh = numericLevel(data.entry_high);
+  const entry = (entryLow + entryHigh) / 2;
+  const symbol = data.instrument_selected.replaceAll('/', '');
+  document.querySelector('#trade-token').value = sessionStorage.getItem('boma.tradeBridgeToken') || '';
+  document.querySelector('#trade-platform').value = sessionStorage.getItem('boma.tradePlatform') || 'MT5';
+  document.querySelector('#trade-order-type').value = 'MARKET';
+  document.querySelector('#trade-symbol').value = symbol;
+  document.querySelector('#trade-entry').value = entry;
+  document.querySelector('#trade-stop').value = numericLevel(data.stop_loss);
+  const sizeText = document.querySelector('#lot-size').textContent;
+  const size = numericLevel(sizeText);
+  document.querySelector('#trade-lots').value = data.instrument_selected === 'BTC/USDT' || !Number.isFinite(size) || size <= 0 ? '0.01' : size.toFixed(3);
+  const targets = [data.take_profit_1, data.take_profit_2, data.take_profit_3];
+  const targetSelect = document.querySelector('#trade-target');
+  [...targetSelect.options].forEach((option, index) => { option.disabled = !Number.isFinite(numericLevel(targets[index])); });
+  targetSelect.value = '1';
+  document.querySelector('#trade-take-profit').value = numericLevel(targets[0]);
+  document.querySelector('#trade-live-confirm').checked = false;
+  document.querySelector('#trade-data-note').textContent = data.data_source
+    ? `Analysis source: ${data.data_source}. Verify its quote and the exact symbol on your Exness terminal; broker prices, spreads, and fills can differ.`
+    : 'This plan came from a screenshot and may be stale. Verify the live Exness quote, symbol, and levels in MetaTrader before sending.';
+  document.querySelector('#trade-status').textContent = 'Review all fields. No order has been sent.';
+  const platform = document.querySelector('#trade-platform').value;
+  document.querySelector('#trade-confirm-button').disabled = false;
+  document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${platform}`;
+  tradeModal.classList.remove('hidden');
+  document.querySelector('#trade-token').focus();
+}
+
+async function waitForTradeResult(ticketId, token) {
+  const statusNode = document.querySelector('#trade-status');
+  const stopAt = Date.now() + 120000;
+  while (Date.now() < stopAt) {
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    try {
+      const response = await fetch(`/api/trading/status?id=${encodeURIComponent(ticketId)}`, {headers: {'X-Boma-Trade-Token': token}, cache: 'no-store'});
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not check ticket status.');
+      if (payload.status === 'sent') {
+        statusNode.textContent = `MetaTrader accepted the request: ${payload.message || 'check the terminal for the final fill or pending-order status.'} Verify the resulting order in the terminal.`;
+        return;
+      }
+      if (payload.status === 'rejected') {
+        statusNode.textContent = `Terminal rejected the order: ${payload.message || 'review the MetaTrader log.'}`;
+        return;
+      }
+      statusNode.textContent = 'Queued. Waiting for the matching desktop MetaTrader terminal…';
+    } catch (error) {
+      statusNode.textContent = error.message || 'Order is queued; status check failed.';
+      return;
+    }
+  }
+  statusNode.textContent = 'Still queued. Confirm the matching desktop terminal is open, online, and running Boma Bridge.';
+}
+
+document.querySelector('#trade-button').addEventListener('click', openTradeTicket);
+document.querySelector('#trade-platform').addEventListener('change', () => {
+  sessionStorage.setItem('boma.tradePlatform', document.querySelector('#trade-platform').value);
+  document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${document.querySelector('#trade-platform').value}`;
+});
+document.querySelector('#trade-target').addEventListener('change', () => {
+  const index = Number(document.querySelector('#trade-target').value) - 1;
+  const targets = [currentAnalysis?.take_profit_1, currentAnalysis?.take_profit_2, currentAnalysis?.take_profit_3];
+  document.querySelector('#trade-take-profit').value = numericLevel(targets[index]);
+});
+document.querySelectorAll('[data-close-trade]').forEach(button => button.addEventListener('click', () => tradeModal.classList.add('hidden')));
+document.querySelector('#trade-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!currentAnalysis?.tradeable_setup || !document.querySelector('#trade-live-confirm').checked) return;
+  const token = document.querySelector('#trade-token').value.trim();
+  const platform = document.querySelector('#trade-platform').value;
+  const submitButton = document.querySelector('#trade-confirm-button');
+  submitButton.disabled = true;
+  submitButton.textContent = 'Queueing ticket…';
+  const statusNode = document.querySelector('#trade-status');
+  statusNode.textContent = 'Sending the reviewed ticket to Boma…';
+  try {
+    const response = await fetch('/api/trading/intents', {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'X-Boma-Trade-Token': token},
+      body: JSON.stringify({
+        platform, instrument: currentAnalysis.instrument_selected, direction: currentAnalysis.direction === 'bullish' ? 'BUY' : 'SELL',
+        order_type: document.querySelector('#trade-order-type').value, broker_symbol: document.querySelector('#trade-symbol').value.trim(),
+        entry: document.querySelector('#trade-entry').value, stop_loss: document.querySelector('#trade-stop').value,
+        take_profit: document.querySelector('#trade-take-profit').value, lots: document.querySelector('#trade-lots').value,
+        balance: document.querySelector('#balance').value, risk_percent: document.querySelector('#risk').value,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Could not queue this trade ticket.');
+    sessionStorage.setItem('boma.tradeBridgeToken', token);
+    sessionStorage.setItem('boma.tradePlatform', platform);
+    statusNode.textContent = `Ticket ${payload.id} queued for ${platform}.`;
+    submitButton.textContent = 'Ticket queued';
+    await waitForTradeResult(payload.id, token);
+  } catch (error) {
+    statusNode.textContent = error.message || 'Could not queue this trade ticket.';
+    submitButton.disabled = false;
+    submitButton.textContent = `Queue ticket for ${platform}`;
+  }
+});
 
 analyzeButton.addEventListener('click', async () => {
   if (analysisPending || analyzeButton.disabled) return;

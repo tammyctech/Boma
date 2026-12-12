@@ -46,6 +46,7 @@
             <div class="reasoning"><span class="reason-icon">✳</span><div><b id="reason-title">Chart observations</b><p id="observations">Upload a screenshot to get a structured chart read.</p></div></div>
             <div class="reasoning extra-reason"><span class="reason-icon">↗</span><div><b>Confirmation & invalidation</b><p id="confirmation">—</p><p id="invalidation">—</p><p id="final-instruction">—</p></div></div>
             <button class="journal-save" id="save-plan" type="button">＋ Save this plan to journal</button>
+            <button class="trade-submit" id="trade-button" type="button" hidden>↗ Send ticket to MetaTrader</button>
             <div class="risk-callout analysis-risk"><span>ⓘ</span><p id="analysis-caution">Educational market information only. Verify every level on your platform.</p></div>
           </div>
         </section>
@@ -78,6 +79,23 @@
       <div class="journal-stats" id="journal-stats"></div>
       <div class="journal-list" id="journal-list"></div>
       <div class="journal-footer"><span>Stored on this device only</span><button type="button" id="clear-journal">Clear journal</button></div>
+    </section>
+  </div>
+  <div class="journal-modal hidden" id="trade-modal" role="dialog" aria-modal="true" aria-labelledby="trade-title">
+    <div class="journal-backdrop" data-close-trade></div>
+    <section class="journal-dialog trade-dialog">
+      <div class="journal-header"><div><div class="section-kicker">EXNESS · METATRADER BRIDGE</div><h2 id="trade-title">Review order ticket</h2></div><button class="journal-close" type="button" aria-label="Close trade ticket" data-close-trade>×</button></div>
+      <p class="journal-intro">Boma sends this ticket to your selected desktop terminal. Your MetaTrader account executes it. Start on a demo account.</p>
+      <p class="trade-note" id="trade-data-note">Confirm the current broker price and account in MetaTrader before sending.</p>
+      <form id="trade-form" class="trade-form">
+        <label><span>BRIDGE KEY</span><input id="trade-token" type="password" autocomplete="off" required placeholder="Set BOMA_TRADE_BRIDGE_TOKEN in Vercel"></label>
+        <div class="trade-form-row"><label><span>TERMINAL</span><select id="trade-platform"><option>MT5</option><option>MT4</option></select></label><label><span>EXECUTION</span><select id="trade-order-type"><option value="MARKET">Market now</option><option value="LIMIT">Pending limit</option><option value="STOP">Pending stop</option></select></label></div>
+        <div class="trade-form-row"><label><span>BROKER SYMBOL</span><input id="trade-symbol" required maxlength="32"></label><label><span>VOLUME · LOTS</span><input id="trade-lots" type="number" min="0.001" max="1000" step="0.001" required value="0.01"></label></div>
+        <div class="trade-ticket-levels"><label><span>ENTRY / REFERENCE</span><input id="trade-entry" type="number" step="any" required></label><label><span>STOP LOSS</span><input id="trade-stop" type="number" step="any" required></label><label><span>TAKE PROFIT</span><select id="trade-target"><option value="1">Target 1</option><option value="2">Target 2</option><option value="3">Target 3</option></select><input id="trade-take-profit" type="number" step="any" required></label></div>
+        <label class="trade-confirm"><input id="trade-live-confirm" type="checkbox" required><span>I checked the account, symbol, direction, volume, entry type, stop, and target. I understand this submits an order to the selected MetaTrader account.</span></label>
+        <p class="trade-status" id="trade-status" role="status">No order has been sent.</p>
+        <button class="trade-submit" id="trade-confirm-button" type="submit">Queue ticket for MT5</button>
+      </form>
     </section>
   </div>
   <script src="app.js"></script>
