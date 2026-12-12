@@ -295,14 +295,16 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         timeframe_match = "mismatch"
     else:
         timeframe_match = "unclear"
-    tradeable = (
+    directional_setup = (
         bool(result.get("chart_readable"))
         and result.get("direction") in ("bullish", "bearish")
         and not missing_levels
         and alignment != "conflicting"
-        and instrument_match == "match"
-        and timeframe_match == "match"
+        and instrument_match != "mismatch"
+        and timeframe_match != "mismatch"
     )
+    tradeable = directional_setup and instrument_match == "match" and timeframe_match == "match"
+    result["directional_setup"] = directional_setup
     result["tradeable_setup"] = tradeable
     if instrument_match == "mismatch":
         result["tradeability_reason"] = f"The selected instrument ({instrument}) does not match the chart ({result.get('instrument_seen', 'unreadable')}). Select the chart's instrument before using this analysis."
@@ -314,9 +316,24 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         result["tradeability_reason"] = "The timeframe label could not be confirmed. Check the screenshot timeframe before using this analysis."
     elif alignment == "conflicting":
         result["tradeability_reason"] = "The chart structure is conflicting. Wait for clearer alignment before considering a setup."
+    elif not result.get("chart_readable"):
+        result["tradeability_reason"] = "The chart is not clear enough to identify a reliable setup."
+    elif result.get("direction") not in ("bullish", "bearish"):
+        result["tradeability_reason"] = "The chart does not show a clear directional setup."
+    elif missing_levels:
+        result["tradeability_reason"] = "Some key prices are not readable. Verify the levels on the chart before considering a setup."
+    elif instrument_match == "unclear" or timeframe_match == "unclear":
+        checks = []
+        if instrument_match == "unclear":
+            checks.append("instrument")
+        if timeframe_match == "unclear":
+            checks.append("timeframe")
+        labels = " and ".join(checks)
+        label_suffix = "labels" if len(checks) > 1 else "label"
+        result["tradeability_reason"] = f"Directional setup found, but the chart's {labels} {label_suffix} could not be verified. Confirm it matches your selection before considering the plan."
     else:
-        result["tradeability_reason"] = "A complete set of visible levels was not confirmed. Wait for clearer chart evidence." if not tradeable else "Conditional setup only; verify every level on your trading platform."
-    if not tradeable:
+        result["tradeability_reason"] = "Conditional setup only; verify every level on your trading platform."
+    if not directional_setup:
         for key in critical_levels:
             result[key] = "Not shown"
     result["instrument_selected"] = instrument
