@@ -6,9 +6,15 @@ const apiStatus = document.querySelector('#api-status');
 const journalModal = document.querySelector('#journal-modal');
 const riskModal = document.querySelector('#risk-modal');
 const tradeModal = document.querySelector('#trade-modal');
+const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
 const chartTimeframes = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
+
+window.setTimeout(() => {
+  splashScreen?.classList.add('is-leaving');
+  window.setTimeout(() => splashScreen?.remove(), 450);
+}, 1150);
 const chartEntries = [];
 let nextChartId = 0;
 let toastTimer;

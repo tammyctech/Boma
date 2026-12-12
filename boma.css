@@ -356,3 +356,16 @@ button,a,select,input,textarea{font-family:var(--sans)}
 /* Keep native select values and their option menus legible in the light theme. */
 .select-wrap select{background-color:#fff;color:#29352c;color-scheme:light}
 .select-wrap select option{background-color:#fff;color:#29352c}
+
+.splash-screen{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:#f4f5f1;opacity:1;visibility:visible;transition:opacity .38s ease,visibility .38s ease}
+.splash-screen.is-leaving{opacity:0;visibility:hidden;pointer-events:none}
+.splash-content{display:flex;align-items:center;flex-direction:column;text-align:center;animation:splash-arrive .55s cubic-bezier(.2,.7,.2,1) both}
+.splash-content img{width:48px;height:48px;border-radius:12px;box-shadow:0 7px 20px #34483a1c}
+.splash-wordmark{margin-top:15px;color:#344137;font:750 30px var(--display);letter-spacing:-1.6px}
+.splash-wordmark span{color:#799170}
+.splash-content p{margin:6px 0 22px;color:#788378;font:11px var(--sans);letter-spacing:.1px}
+.splash-progress{width:92px;height:2px;overflow:hidden;border-radius:2px;background:#e2e6df}
+.splash-progress i{display:block;width:42%;height:100%;border-radius:inherit;background:#6f8d6d;animation:splash-progress 1.05s ease-in-out infinite alternate}
+@keyframes splash-arrive{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes splash-progress{from{transform:translateX(-10%)}to{transform:translateX(150%)}}
+@media(prefers-reduced-motion:reduce){.splash-content,.splash-progress i{animation:none}.splash-screen{transition:none}}
