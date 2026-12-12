@@ -94,7 +94,8 @@ function renderAnalysis(data) {
   setText('#confidence', `CLARITY ${data.confidence}%`);
   setText('#confidence-value', `${data.confidence}%`);
   setText('#setup-text', data.setup);
-  setText('#readable-tag', data.chart_readable ? 'CHART READ' : 'LOW LEGIBILITY');
+  setText('#readable-tag', data.tradeable_setup ? 'CONDITIONAL PLAN' : 'WAIT / NO TRADE');
+  document.querySelector('#readable-tag').classList.toggle('no-trade', !data.tradeable_setup);
   setText('#entry-level', data.entry_low === data.entry_high ? data.entry_low : `${data.entry_low} – ${data.entry_high}`);
   setText('#stop-level', data.stop_loss);
   setText('#target-level', data.take_profit_1);
@@ -103,7 +104,8 @@ function renderAnalysis(data) {
   setText('#observations', (data.observations || []).join(' · '));
   setText('#confirmation', `Confirm: ${data.confirmation}`);
   setText('#invalidation', `Invalidation: ${data.invalidation}`);
-  setText('#analysis-caution', data.caution || 'Educational market information only. Verify every level on your platform.');
+  const caution = data.tradeable_setup ? data.tradeability_reason : `${data.tradeability_reason} ${data.caution || ''}`;
+  setText('#analysis-caution', `${caution} Clarity is not a win probability.`);
   document.querySelector('#empty-preview').classList.add('hidden');
   document.querySelector('#analysis-result').classList.remove('hidden');
   document.querySelector('#analysis-result').scrollTop = 0;

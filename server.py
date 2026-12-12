@@ -139,6 +139,19 @@ def analyze_chart(image: bytes, mime: str, instrument: str, timeframe: str, trad
         result = json.loads(extract_response_text(api_response))
     except (ValueError, json.JSONDecodeError) as error:
         raise RuntimeError("The analysis provider returned an unreadable result. Please retry.") from error
+    result["confidence"] = max(0, min(100, int(result.get("confidence", 0))))
+    critical_levels = ("entry_low", "entry_high", "stop_loss", "take_profit_1", "risk_reward")
+    missing_markers = ("not readable", "unreadable", "not available", "unclear", "unknown", "not shown", "cannot determine", "unable to determine")
+    def level_missing(key):
+        value = str(result.get(key, "")).strip().lower()
+        return not value or value in ("—", "-", "n/a") or any(marker in value for marker in missing_markers)
+    missing_levels = [key for key in critical_levels if level_missing(key)]
+    tradeable = bool(result.get("chart_readable")) and result.get("direction") in ("bullish", "bearish") and not missing_levels
+    result["tradeable_setup"] = tradeable
+    result["tradeability_reason"] = "A complete set of visible levels was not confirmed. Wait for clearer chart evidence." if not tradeable else "Conditional setup only; verify every level on your trading platform."
+    if not tradeable:
+        for key in critical_levels:
+            result[key] = "Not shown"
     result["instrument_selected"] = instrument
     result["timeframe"] = timeframe
     result["trading_style"] = trading_style

@@ -20,4 +20,5 @@
 @media(max-width:420px){.journal-modal{padding:9px}.journal-stats{gap:5px}.journal-stats>div{padding:8px}.journal-stats span{font-size:7px}.journal-stats b{font-size:10px}.journal-levels{grid-template-columns:1fr 1fr}.journal-levels span{font-size:7px}}
 .strategy-selects{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:5px}.strategy-selects label{display:grid;gap:6px;min-width:0}.strategy-selects label>span{font:8px var(--mono);letter-spacing:.65px;color:#829087}.strategy-selects .select-wrap select{font:10px var(--sans);padding-left:8px}
 .journal-entry-setup{flex-wrap:wrap}.journal-strategy{font:8px var(--mono);color:#9bb8a0}
+.signal-tag.no-trade{color:#e0b974}
 @media(max-width:420px){.strategy-selects{grid-template-columns:1fr}.strategy-selects .select-wrap select{font-size:10px}}
