@@ -129,10 +129,54 @@ def extract_response_text(response: dict) -> str:
     if isinstance(response.get("output_text"), str):
         return response["output_text"]
     for item in response.get("output", []):
-        for content in item.get("content", []):
-            if content.get("type") == "output_text":
-                return content.get("text", "")
+        if isinstance(item, dict) and isinstance(item.get("content"), str):
+            return item["content"]
+        for content in (item.get("content", []) if isinstance(item, dict) else []):
+            if not isinstance(content, dict):
+                continue
+            if isinstance(content.get("text"), str) and content.get("type") in ("output_text", "text"):
+                return content["text"]
+            if isinstance(content.get("json"), dict):
+                return json.dumps(content["json"])
+    for choice in response.get("choices", []):
+        message = choice.get("message", {}) if isinstance(choice, dict) else {}
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            text_parts = [part.get("text", "") for part in content if isinstance(part, dict) and isinstance(part.get("text"), str)]
+            if text_parts:
+                return "\n".join(text_parts)
     raise ValueError("The analysis provider returned no text.")
+
+
+def parse_analysis_result(response: dict) -> dict:
+    text = extract_response_text(response).strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE)
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError:
+        decoder = json.JSONDecoder()
+        result = None
+        for index, char in enumerate(text):
+            if char != "{":
+                continue
+            try:
+                candidate, _ = decoder.raw_decode(text[index:])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(candidate, dict):
+                result = candidate
+                break
+        if result is None:
+            raise ValueError("The analysis provider returned text instead of structured chart data.")
+    if not isinstance(result, dict):
+        raise ValueError("The analysis provider returned an invalid analysis object.")
+    missing = [key for key in SCHEMA["required"] if key not in result]
+    if missing:
+        raise ValueError("The analysis provider left out required chart fields.")
+    return result
 
 
 def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timeframes: list[str], trading_style: str, analysis_method: str, account: dict) -> dict:
@@ -187,7 +231,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
             {"role": "user", "content": [{"type": "input_text", "text": prompt}, *chart_images]},
         ],
         "text": {"format": {"type": "json_schema", "name": "boma_chart_analysis", "strict": True, "schema": SCHEMA}},
-        "max_output_tokens": 1200,
+        "max_output_tokens": 1800,
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     if provider == "openrouter":
@@ -214,10 +258,15 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         raise RuntimeError(message or f"OpenAI returned HTTP {error.code}.") from error
     except (urllib.error.URLError, TimeoutError) as error:
         raise RuntimeError("Could not reach OpenAI. Check the server network and try again.") from error
+    if api_response.get("status") == "incomplete":
+        reason = (api_response.get("incomplete_details") or {}).get("reason")
+        if reason == "max_output_tokens":
+            raise RuntimeError("The analysis model ran out of response space. Try fewer screenshots or a different model.")
+        raise RuntimeError("The analysis model did not finish its response. Please retry.")
     try:
-        result = json.loads(extract_response_text(api_response))
+        result = parse_analysis_result(api_response)
     except (ValueError, json.JSONDecodeError) as error:
-        raise RuntimeError("The analysis provider returned an unreadable result. Please retry.") from error
+        raise RuntimeError("The analysis model returned a response Boma could not structure. Retry, or try one screenshot or another model.") from error
     result["confidence"] = max(0, min(100, int(result.get("confidence", 0))))
     critical_levels = ("entry_low", "entry_high", "stop_loss", "take_profit_1", "risk_reward")
     missing_markers = ("not readable", "unreadable", "not available", "unclear", "unknown", "not shown", "cannot determine", "unable to determine")
