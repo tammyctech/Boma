@@ -26,8 +26,9 @@ Vercel's standard function request body limit is 4.5 MB, so Boma limits screensh
 
 ## Features
 
-- PNG, JPEG, and WEBP chart uploads with drag-and-drop, preview, 4 MB upload limit, and server-side validation.
-- Instrument and timeframe selection.
+- PNG, JPEG, and WEBP chart uploads with drag-and-drop, previews, up to three labeled timeframes per analysis, and a 4 MB combined upload limit.
+- Multi-timeframe comparison that reports aligned, mixed, or conflicting chart structure and blocks a conditional plan when uploaded timeframes conflict.
+- Instrument and timeframe selection, including seconds, minutes, hours, and daily charts.
 - Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).
 - Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
 - A server-side no-trade gate hides entry/stop/target levels when the model reports an unreadable chart, neutral bias, or missing critical levels.

@@ -1,15 +1,14 @@
-const fileInput = document.querySelector('#chart-file');
-const dropzone = document.querySelector('#dropzone');
 const analyzeButton = document.querySelector('#analyze-button');
-const uploadVisual = document.querySelector('#upload-visual');
-const dropCopy = document.querySelector('.drop-copy');
+const chartList = document.querySelector('#chart-list');
+const addChartButton = document.querySelector('#add-chart-button');
 const toast = document.querySelector('#toast');
 const apiStatus = document.querySelector('#api-status');
 const journalModal = document.querySelector('#journal-modal');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
-let selectedFile = null;
-let previewUrl = null;
+const chartTimeframes = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
+const chartEntries = [];
+let nextChartId = 0;
 let toastTimer;
 let currentAnalysis = null;
 let journalEntries = readJournal();
@@ -25,27 +24,95 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 }
 
-function setFile(file) {
+function updateChartControls() {
+  const hasImage = chartEntries.some(entry => entry.file);
+  const uploaded = chartEntries.filter(entry => entry.file);
+  const totalBytes = uploaded.reduce((total, entry) => total + entry.file.size, 0);
+  analyzeButton.disabled = !hasImage;
+  addChartButton.disabled = chartEntries.length >= 3;
+  addChartButton.textContent = chartEntries.length >= 3 ? 'Maximum of 3 screenshots added' : '＋ Add another timeframe screenshot';
+  document.querySelector('#chart-upload-note').textContent = `${uploaded.length} of 3 screenshots selected · ${(totalBytes / 1024 / 1024).toFixed(2)} / 4 MB combined`;
+  chartEntries.forEach(entry => {
+    const removeButton = entry.card.querySelector('.remove-chart-button');
+    removeButton.disabled = chartEntries.length === 1;
+    removeButton.setAttribute('aria-hidden', chartEntries.length === 1 ? 'true' : 'false');
+    removeButton.tabIndex = chartEntries.length === 1 ? -1 : 0;
+  });
+}
+
+function addChartCard(timeframe = '1H') {
+  if (chartEntries.length >= 3) return;
+  const id = nextChartId++;
+  const card = document.createElement('div');
+  card.className = 'chart-input-card';
+  card.innerHTML = `<div class="chart-card-head"><label><span>SCREENSHOT TIMEFRAME</span><div class="select-wrap"><select class="chart-timeframe" aria-label="Screenshot timeframe">${chartTimeframes.map(value => `<option value="${value}"${value === timeframe ? ' selected' : ''}>${value}</option>`).join('')}</select><span>⌄</span></div></label><button class="remove-chart-button" type="button" aria-label="Remove this screenshot">×</button></div><label class="dropzone chart-dropzone" for="chart-file-${id}"><input id="chart-file-${id}" class="chart-file" type="file" accept="image/png,image/jpeg,image/webp" hidden><div class="upload-visual chart-visual"><div class="upload-arrow">↑</div></div><div class="drop-copy chart-drop-copy"><b>Drop a chart screenshot here</b><span>or <u>choose an image</u> from your device</span></div><div class="file-meta"><span>Selected timeframe</span><span>MAX 4 MB TOTAL</span></div></label>`;
+  const entry = {id, card, file: null, previewUrl: null, timeframe};
+  chartEntries.push(entry);
+  chartList.append(card);
+
+  const input = card.querySelector('.chart-file');
+  const dropzone = card.querySelector('.chart-dropzone');
+  input.addEventListener('change', () => {
+    setChartFile(entry, input.files[0]);
+    input.value = '';
+  });
+  ['dragenter', 'dragover'].forEach(type => dropzone.addEventListener(type, event => {
+    event.preventDefault();
+    dropzone.classList.add('dragging');
+  }));
+  ['dragleave', 'drop'].forEach(type => dropzone.addEventListener(type, event => {
+    event.preventDefault();
+    dropzone.classList.remove('dragging');
+  }));
+  dropzone.addEventListener('drop', event => setChartFile(entry, event.dataTransfer.files[0]));
+  card.querySelector('.chart-timeframe').addEventListener('change', event => {
+    const duplicate = chartEntries.some(other => other !== entry && other.timeframe === event.target.value);
+    if (duplicate) {
+      event.target.value = entry.timeframe;
+      showToast('Choose a different timeframe for each screenshot.');
+      return;
+    }
+    entry.timeframe = event.target.value;
+  });
+  card.querySelector('.remove-chart-button').addEventListener('click', () => {
+    if (chartEntries.length === 1) return;
+    if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+    chartEntries.splice(chartEntries.indexOf(entry), 1);
+    card.remove();
+    updateChartControls();
+  });
+  updateChartControls();
+}
+
+function setChartFile(entry, file) {
   if (!file) return;
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     showToast('Choose a PNG, JPG or WEBP chart screenshot.');
     return;
   }
-  if (file.size > 4 * 1024 * 1024) {
-    showToast('This image is over 4 MB. Choose a smaller screenshot.');
+  const currentTotal = chartEntries.reduce((total, item) => total + (item === entry ? 0 : item.file?.size || 0), 0);
+  if (currentTotal + file.size > 4 * 1024 * 1024) {
+    showToast('Keep all uploaded screenshots under 4 MB combined.');
     return;
   }
-  selectedFile = file;
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  previewUrl = URL.createObjectURL(file);
-  uploadVisual.style.background = `center / cover no-repeat url("${previewUrl}")`;
-  uploadVisual.style.borderRadius = '8px';
-  uploadVisual.style.width = '55px';
-  uploadVisual.style.height = '42px';
-  uploadVisual.querySelectorAll('.upload-arrow,.upload-orbit').forEach(el => el.style.display = 'none');
-  dropCopy.innerHTML = `<b>${escapeHtml(file.name)}</b><span>${(file.size / 1024 / 1024).toFixed(2)} MB · <u>change image</u></span>`;
-  analyzeButton.disabled = false;
+  entry.file = file;
+  if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+  entry.previewUrl = URL.createObjectURL(file);
+  const visual = entry.card.querySelector('.chart-visual');
+  const copy = entry.card.querySelector('.chart-drop-copy');
+  visual.style.background = `center / cover no-repeat url("${entry.previewUrl}")`;
+  visual.classList.add('has-preview');
+  copy.innerHTML = `<b>${escapeHtml(file.name)}</b><span>${(file.size / 1024 / 1024).toFixed(2)} MB · <u>change image</u></span>`;
+  entry.card.querySelector('.file-meta span:first-child').textContent = `${entry.timeframe} screenshot`;
+  updateChartControls();
 }
+
+addChartButton.addEventListener('click', () => {
+  const defaults = ['1H', '30m', '10s'];
+  const used = new Set(chartEntries.map(entry => entry.timeframe));
+  addChartCard(defaults.find(value => !used.has(value)) || chartTimeframes.find(value => !used.has(value)));
+});
+addChartCard('1H');
 
 async function checkServer() {
   try {
@@ -60,22 +127,6 @@ async function checkServer() {
   }
 }
 
-fileInput.addEventListener('change', () => setFile(fileInput.files[0]));
-['dragenter', 'dragover'].forEach(type => dropzone.addEventListener(type, event => {
-  event.preventDefault();
-  dropzone.classList.add('dragging');
-}));
-['dragleave', 'drop'].forEach(type => dropzone.addEventListener(type, event => {
-  event.preventDefault();
-  dropzone.classList.remove('dragging');
-}));
-dropzone.addEventListener('drop', event => setFile(event.dataTransfer.files[0]));
-
-document.querySelectorAll('.timeframes button').forEach(button => button.addEventListener('click', () => {
-  document.querySelectorAll('.timeframes button').forEach(item => item.classList.remove('selected'));
-  button.classList.add('selected');
-}));
-
 function setText(selector, value, fallback = '—') {
   document.querySelector(selector).textContent = value || fallback;
 }
@@ -83,8 +134,10 @@ function setText(selector, value, fallback = '—') {
 function renderAnalysis(data) {
   currentAnalysis = data;
   setText('#result-pair', data.instrument_selected.replace('/', ' / '));
-  setText('#result-time', `${data.timeframe} chart · ${data.instrument_seen || data.instrument_selected}`);
+  setText('#result-time', `${(data.timeframes || [data.timeframe]).join(' · ')} · ${data.instrument_seen || data.instrument_selected}`);
   setText('#result-approach', `${data.trading_style} · ${data.analysis_method}`);
+  setText('#timeframe-alignment', `Timeframe read · ${(data.timeframe_alignment || 'single timeframe').replaceAll('_', ' ')}`);
+  document.querySelector('#timeframe-alignment').className = `timeframe-alignment alignment-${(data.timeframe_alignment || 'single-timeframe').replaceAll(' ', '-')}`;
   const direction = data.direction;
   setText('#bias', direction === 'bullish' ? 'Bullish scenario' : direction === 'bearish' ? 'Bearish scenario' : 'No clear bias');
   document.querySelector('#bias').className = direction === 'bullish' ? 'buy-text' : direction === 'bearish' ? 'sell-text' : 'neutral-text';
@@ -109,12 +162,12 @@ function renderAnalysis(data) {
 }
 
 analyzeButton.addEventListener('click', async () => {
-  if (!selectedFile || analyzeButton.disabled) return;
-  const selected = document.querySelector('.timeframes .selected');
+  const charts = chartEntries.filter(entry => entry.file);
+  if (!charts.length || analyzeButton.disabled) return;
   const form = new FormData();
-  form.append('image', selectedFile, selectedFile.name);
+  charts.forEach(entry => form.append('images', entry.file, entry.file.name));
+  form.append('timeframes', JSON.stringify(charts.map(entry => entry.timeframe)));
   form.append('instrument', document.querySelector('#pair').value);
-  form.append('timeframe', selected.textContent);
   form.append('trading_style', document.querySelector('#trading-style').value);
   form.append('analysis_method', document.querySelector('#analysis-method').value);
   form.append('balance', document.querySelector('#balance').value);
@@ -123,17 +176,17 @@ analyzeButton.addEventListener('click', async () => {
   form.append('stop_distance', document.querySelector('#stop-distance').value);
   form.append('pip_value', document.querySelector('#pip-value').value);
   analyzeButton.disabled = true;
-  analyzeButton.querySelector('span:first-child').textContent = 'Reading chart…';
+  analyzeButton.querySelector('span:first-child').textContent = charts.length > 1 ? 'Comparing timeframes…' : 'Reading chart…';
   try {
     const response = await fetch('/api/analyze', {method: 'POST', body: form});
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Could not analyze the screenshot.');
     renderAnalysis(payload.analysis);
-    showToast('Chart analysis is ready. Review the levels before trading.');
+    showToast(charts.length > 1 ? 'Multi-timeframe analysis is ready. Review the alignment and levels.' : 'Chart analysis is ready. Review the levels before trading.');
   } catch (error) {
     showToast(error.message || 'Could not reach Boma. Check that the server is running.');
   } finally {
-    analyzeButton.disabled = !selectedFile;
+    analyzeButton.disabled = !chartEntries.some(entry => entry.file);
     analyzeButton.querySelector('span:first-child').textContent = 'Analyze chart';
   }
 });
@@ -206,7 +259,7 @@ document.querySelector('#save-plan').addEventListener('click', () => {
     id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     createdAt: new Date().toISOString(),
     instrument: data.instrument_selected,
-    timeframe: data.timeframe,
+    timeframe: (data.timeframes || [data.timeframe]).join(' · '),
     tradingStyle: data.trading_style,
     analysisMethod: data.analysis_method,
     direction: data.direction,

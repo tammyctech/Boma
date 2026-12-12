@@ -293,6 +293,41 @@ button,a,select,input,textarea{font-family:var(--sans)}
   .bottom-nav-item{height:50px;font-size:8px}
 }
 
+.chart-list{display:grid;gap:9px}
+.chart-input-card{padding:10px;border:1px solid #e5eae3;border-radius:7px;background:#fbfcfa}
+.chart-card-head{display:grid;grid-template-columns:minmax(0,1fr) 34px;align-items:end;gap:8px;margin-bottom:8px}
+.chart-card-head>label{display:grid;gap:5px;max-width:190px}
+.chart-card-head>label>span{color:#788479;font:8px var(--mono);letter-spacing:.75px}
+.chart-card-head .select-wrap{min-height:34px}
+.remove-chart-button{height:33px;border:1px solid #e0e6de;border-radius:5px;background:#fff;color:#788479;font-size:17px;cursor:pointer}
+.remove-chart-button:hover:not(:disabled){border-color:#d7bdb6;background:#fbf6f4;color:#a15d50}
+.remove-chart-button:disabled{visibility:hidden}
+.chart-dropzone{min-height:94px;padding:10px 12px 24px;flex-direction:row;justify-content:flex-start;gap:11px;background:#fff}
+.chart-dropzone:hover,.chart-dropzone.dragging{transform:none}
+.chart-dropzone .upload-visual{width:34px;height:34px;flex:0 0 34px;margin:0;border-radius:6px}
+.chart-dropzone .upload-arrow{width:auto;height:auto;border:0;background:transparent;box-shadow:none;color:#527554;font-size:17px}
+.chart-dropzone .chart-visual.has-preview{width:62px;height:42px;flex-basis:62px;border-radius:5px;background-size:cover!important}
+.chart-dropzone .drop-copy{text-align:left;gap:4px;min-width:0;overflow:hidden}
+.chart-dropzone .drop-copy b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+.chart-dropzone .drop-copy span{font-size:9px}
+.chart-dropzone .file-meta{bottom:6px;left:12px;right:12px;font-size:7px}
+.add-chart-button{display:flex;align-items:center;justify-content:center;width:100%;min-height:34px;margin-top:8px;border:1px dashed #bdcbbd;border-radius:6px;background:transparent;color:#486b4d;font-size:10px;font-weight:600;cursor:pointer}
+.add-chart-button:hover:not(:disabled){background:#f0f5ee;border-color:#7e9b7e}
+.add-chart-button:disabled{color:#899389;cursor:default;background:#f7f8f5}
+.chart-upload-note{margin-top:6px;color:#879187;text-align:right;font:8px var(--mono);letter-spacing:.15px}
+.timeframe-alignment{display:inline-flex;width:max-content;align-items:center;margin-top:3px;padding:3px 6px;border:1px solid #e3e9e0;border-radius:4px;background:#f6f8f4;color:#657465;font-size:8px!important}
+.alignment-aligned{border-color:#dce8d8;background:#edf4eb;color:#42694a}
+.alignment-mixed{border-color:#eee4ce;background:#f8f3e9;color:#8a6d37}
+.alignment-conflicting{border-color:#ecd7d2;background:#faf0ed;color:#965247}
+.alignment-single-timeframe{border-color:#e3e9e0;background:#f6f8f4;color:#657465}
+@media(max-width:520px){
+  .chart-input-card{padding:8px}
+  .chart-dropzone{min-height:84px;padding-left:9px;padding-right:9px;gap:8px}
+  .chart-dropzone .file-meta{left:9px;right:9px}
+  .chart-card-head>label{max-width:unset}
+  .chart-upload-note{font-size:7px}
+}
+
 /* Keep native select values and their option menus legible in the light theme. */
 .select-wrap select{background-color:#fff;color:#29352c;color-scheme:light}
 .select-wrap select option{background-color:#fff;color:#29352c}
