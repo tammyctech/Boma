@@ -7,6 +7,7 @@ import base64
 import json
 import mimetypes
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -39,6 +40,7 @@ OPENAI_MODEL = os.environ.get("BOMA_OPENAI_MODEL", "gpt-5.4-mini")
 OPENROUTER_MODEL = os.environ.get("BOMA_OPENROUTER_MODEL", "openrouter/free")
 MAX_UPLOAD = 4 * 1024 * 1024
 MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+SUPPORTED_TIMEFRAMES = ("10s", "1m", "5m", "15m", "30m", "1H", "4H", "1D")
 
 
 def ai_provider_config():
@@ -59,11 +61,50 @@ def ai_provider_config():
         }
     return {"provider": provider, "key": "", "model": "", "url": ""}
 
+
+def normalize_instrument(value: str) -> str | None:
+    text = str(value or "").upper()
+    compact = re.sub(r"[^A-Z0-9]", "", text)
+    aliases = {
+        "EURUSD": "EUR/USD", "GBPUSD": "GBP/USD", "USDJPY": "USD/JPY",
+        "XAUUSD": "XAU/USD", "GOLDUSD": "XAU/USD", "BTCUSD": "BTC/USD",
+        "BITCOINUSD": "BTC/USD",
+    }
+    if compact in aliases:
+        return aliases[compact]
+    if ("GOLD" in text or "XAU" in text) and ("USD" in text or "DOLLAR" in text):
+        return "XAU/USD"
+    if ("BITCOIN" in text or "BTC" in text) and ("USD" in text or "DOLLAR" in text):
+        return "BTC/USD"
+    for symbol in ("EUR/USD", "GBP/USD", "USD/JPY"):
+        if symbol.replace("/", "") in compact:
+            return symbol
+    return None
+
+
+def normalize_timeframe(value: str) -> str | None:
+    text = str(value or "").upper().strip()
+    compact = re.sub(r"[^A-Z0-9]", "", text)
+    aliases = {
+        "10S": "10s", "10SEC": "10s", "10SECONDS": "10s",
+        "1M": "1m", "1MIN": "1m", "1MINUTE": "1m",
+        "5M": "5m", "5MIN": "5m", "5MINUTES": "5m",
+        "15M": "15m", "15MIN": "15m", "15MINUTES": "15m",
+        "30M": "30m", "30MIN": "30m", "30MINUTES": "30m",
+        "1H": "1H", "60M": "1H", "60MIN": "1H", "H1": "1H", "HOURLY": "1H", "1HOUR": "1H",
+        "4H": "4H", "240M": "4H", "H4": "4H", "4HOURS": "4H",
+        "1D": "1D", "D1": "1D", "DAILY": "1D", "1DAY": "1D",
+    }
+    return aliases.get(compact)
+
 SCHEMA = {
     "type": "object",
     "properties": {
         "chart_readable": {"type": "boolean"},
-        "instrument_seen": {"type": "string"},
+        "instrument_seen": {"type": "string", "description": "The instrument label visible in the screenshot, or Not readable."},
+        "instrument_match": {"type": "string", "enum": ["match", "mismatch", "unclear"], "description": "Compare the screenshot symbol with the user-selected instrument."},
+        "timeframes_seen": {"type": "array", "items": {"type": "string"}, "description": "One concise visible timeframe per image, in image order; use Not readable when no timeframe label is visible."},
+        "timeframe_match": {"type": "string", "enum": ["match", "mismatch", "unclear"]},
         "direction": {"type": "string", "enum": ["bullish", "bearish", "neutral"]},
         "timeframe_alignment": {"type": "string", "enum": ["aligned", "mixed", "conflicting", "single timeframe"]},
         "setup": {"type": "string"},
@@ -79,7 +120,7 @@ SCHEMA = {
         "invalidation": {"type": "string"},
         "caution": {"type": "string"},
     },
-    "required": ["chart_readable", "instrument_seen", "direction", "timeframe_alignment", "setup", "confidence", "entry_low", "entry_high", "stop_loss", "take_profit_1", "take_profit_2", "risk_reward", "observations", "confirmation", "invalidation", "caution"],
+    "required": ["chart_readable", "instrument_seen", "instrument_match", "timeframes_seen", "timeframe_match", "direction", "timeframe_alignment", "setup", "confidence", "entry_low", "entry_high", "stop_loss", "take_profit_1", "take_profit_2", "risk_reward", "observations", "confirmation", "invalidation", "caution"],
     "additionalProperties": False,
 }
 
@@ -119,7 +160,12 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         "When multiple screenshots are supplied, compare their visible structure across the labeled timeframes. "
         "Use longer timeframes for context and shorter timeframes for execution detail, but do not assume the screenshots were captured at the same moment. "
         "Mark timeframe_alignment as aligned, mixed, conflicting, or single timeframe. If clearly opposing timeframe structures make the setup unreliable, set direction to neutral and recommend waiting. "
-        "Never combine price levels from different timeframes without identifying which chart they came from."
+        "Never combine price levels from different timeframes without identifying which chart they came from. "
+        "For a confirmed, tradeable bullish setup, state a conditional BUY/LONG scenario; for a confirmed, tradeable bearish setup, state a conditional SELL/SHORT scenario. "
+        "Give a readable entry price or zone, a stop-loss invalidation price, and one or more take-profit prices when visible. Explain the entry trigger in confirmation. Do not say to enter immediately from a static screenshot or imply certainty. "
+        "Compare the instrument selected by the user with the symbol visibly printed on the chart; report instrument_match as match, mismatch, or unclear. "
+        "For each screenshot, report the timeframe visibly labeled in the chart interface, in image order, in timeframes_seen; use 'Not readable' if there is no clear timeframe label. "
+        "Do not infer a chart timeframe from the date range or candle spacing. Report concise standard labels only (10s, 1m, 5m, 15m, 30m, 1H, 4H, 1D, or Not readable). Compare those visible labels with the user-selected timeframes and report timeframe_match as match, mismatch, or unclear."
     )
     chart_labels = "; ".join(f"Image {index + 1}: {timeframe}" for index, timeframe in enumerate(timeframes))
     prompt = (
@@ -130,7 +176,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         f"{account['pip_value']} {account['currency']}. "
         "Apply the requested method only where the screenshot contains the needed evidence. Do not claim to see indicators, liquidity sweeps, order blocks, or other method-specific signals that are not clearly visible. "
         "Tailor the scenario to the selected trade horizon and compare the selected chart timeframes. If they conflict or are a poor match, state that in caution and avoid forcing a setup. "
-        "Return the requested structured fields, including timeframe_alignment. Explain how the visible structures relate and identify which timeframe supports any important levels. "
+        "Return the requested structured fields, including instrument_match, timeframes_seen, timeframe_match, and timeframe_alignment. State explicitly whether the conditional direction is BUY/LONG, SELL/SHORT, or neutral, and tie the entry zone, stop, and targets to the visible chart. Explain how the visible structures relate and identify which timeframe supports any important levels. "
         "An entry_low/high can be the same value if only one price is visible. Use concise plain text values with units where appropriate."
     )
     payload = {
@@ -180,9 +226,42 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         return not value or value in ("—", "-", "n/a") or any(marker in value for marker in missing_markers)
     missing_levels = [key for key in critical_levels if level_missing(key)]
     alignment = result.get("timeframe_alignment", "single timeframe")
-    tradeable = bool(result.get("chart_readable")) and result.get("direction") in ("bullish", "bearish") and not missing_levels and alignment != "conflicting"
+    selected_instrument = normalize_instrument(instrument)
+    detected_instrument = normalize_instrument(result.get("instrument_seen", ""))
+    if result.get("instrument_match") == "mismatch" or (selected_instrument and detected_instrument and selected_instrument != detected_instrument):
+        instrument_match = "mismatch"
+    elif selected_instrument and detected_instrument and selected_instrument == detected_instrument:
+        instrument_match = "match"
+    else:
+        instrument_match = "unclear"
+    seen_timeframes = result.get("timeframes_seen", [])
+    if not isinstance(seen_timeframes, list):
+        seen_timeframes = []
+    normalized_seen = [normalize_timeframe(value) for value in seen_timeframes]
+    if len(normalized_seen) == len(timeframes) and all(normalized_seen):
+        timeframe_match = "match" if normalized_seen == timeframes else "mismatch"
+    elif result.get("timeframe_match") == "mismatch":
+        timeframe_match = "mismatch"
+    else:
+        timeframe_match = "unclear"
+    tradeable = (
+        bool(result.get("chart_readable"))
+        and result.get("direction") in ("bullish", "bearish")
+        and not missing_levels
+        and alignment != "conflicting"
+        and instrument_match == "match"
+        and timeframe_match == "match"
+    )
     result["tradeable_setup"] = tradeable
-    if alignment == "conflicting":
+    if instrument_match == "mismatch":
+        result["tradeability_reason"] = f"The selected instrument ({instrument}) does not match the chart ({result.get('instrument_seen', 'unreadable')}). Select the chart's instrument before using this analysis."
+    elif instrument_match == "unclear":
+        result["tradeability_reason"] = "The chart instrument could not be confirmed. Wait until the instrument label is clear before using this analysis."
+    elif timeframe_match == "mismatch":
+        result["tradeability_reason"] = "The timeframe selected for one or more screenshots does not match the chart labels. Correct the screenshot timeframe selections and analyze again."
+    elif timeframe_match == "unclear":
+        result["tradeability_reason"] = "The timeframe labels could not be confirmed. Check each screenshot's timeframe before using this analysis."
+    elif alignment == "conflicting":
         result["tradeability_reason"] = "The uploaded timeframes conflict. Wait for clearer alignment before considering a setup."
     else:
         result["tradeability_reason"] = "A complete set of visible levels was not confirmed. Wait for clearer chart evidence." if not tradeable else "Conditional setup only; verify every level on your trading platform."
@@ -190,7 +269,10 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         for key in critical_levels:
             result[key] = "Not shown"
     result["instrument_selected"] = instrument
+    result["instrument_match"] = instrument_match
     result["timeframes"] = timeframes
+    result["timeframes_seen"] = seen_timeframes
+    result["timeframe_match"] = timeframe_match
     result["timeframe"] = timeframes[0]
     result["trading_style"] = trading_style
     result["analysis_method"] = analysis_method
@@ -285,7 +367,7 @@ class BomaHandler(BaseHTTPRequestHandler):
                 raw_timeframes = [fields.get("timeframe", "1H")]
             if not isinstance(raw_timeframes, list) or len(raw_timeframes) != len(uploads):
                 raise ValueError("Each uploaded screenshot needs its own timeframe.")
-            timeframes = [self.choice(value, ("10s", "1m", "5m", "15m", "30m", "1H", "4H", "1D"), "chart timeframe") for value in raw_timeframes]
+            timeframes = [self.choice(value, SUPPORTED_TIMEFRAMES, "chart timeframe") for value in raw_timeframes]
             if len(set(timeframes)) != len(timeframes):
                 raise ValueError("Choose a different timeframe for each screenshot.")
             images = []

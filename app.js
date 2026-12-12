@@ -142,14 +142,29 @@ function setText(selector, value, fallback = '—') {
 
 function renderAnalysis(data) {
   currentAnalysis = data;
+  const symbol = { 'EUR/USD': '€', 'GBP/USD': '£', 'USD/JPY': '¥', 'XAU/USD': 'Au', 'BTC/USD': '₿' }[data.instrument_selected] || '•';
+  setText('#pair-symbol', symbol);
   setText('#result-pair', data.instrument_selected.replace('/', ' / '));
-  setText('#result-time', `${(data.timeframes || [data.timeframe]).join(' · ')} · ${data.instrument_seen || data.instrument_selected}`);
+  const selectedTimeframes = data.timeframes || [data.timeframe];
+  const seenTimeframes = data.timeframes_seen || [];
+  setText('#result-time', `Selected frame${selectedTimeframes.length === 1 ? '' : 's'}: ${selectedTimeframes.join(' · ')}`);
+  setText('#result-chart', `Chart shows: ${data.instrument_seen || 'Not readable'}${seenTimeframes.length ? ` · ${seenTimeframes.join(' · ')}` : ''}`);
   setText('#result-approach', `${data.trading_style} · ${data.analysis_method}`);
+  const instrumentMatch = data.instrument_match || 'unclear';
+  setText('#instrument-match', `Instrument check · ${instrumentMatch}`);
+  document.querySelector('#instrument-match').className = `instrument-check check-${instrumentMatch}`;
+  const timeframeMatch = data.timeframe_match || 'unclear';
+  setText('#timeframe-match', `Frame label check · ${timeframeMatch}`);
+  document.querySelector('#timeframe-match').className = `timeframe-check check-${timeframeMatch}`;
   setText('#timeframe-alignment', `Timeframe read · ${(data.timeframe_alignment || 'single timeframe').replaceAll('_', ' ')}`);
   document.querySelector('#timeframe-alignment').className = `timeframe-alignment alignment-${(data.timeframe_alignment || 'single-timeframe').replaceAll(' ', '-')}`;
   const direction = data.direction;
-  setText('#bias', direction === 'bullish' ? 'Bullish scenario' : direction === 'bearish' ? 'Bearish scenario' : 'No clear bias');
-  document.querySelector('#bias').className = direction === 'bullish' ? 'buy-text' : direction === 'bearish' ? 'sell-text' : 'neutral-text';
+  const hasTradePlan = Boolean(data.tradeable_setup);
+  const decision = !hasTradePlan ? 'WAIT / NO TRADE' : direction === 'bullish' ? 'BUY / LONG' : 'SELL / SHORT';
+  setText('#bias', decision);
+  document.querySelector('#bias').className = !hasTradePlan ? 'neutral-text' : direction === 'bullish' ? 'buy-text' : 'sell-text';
+  setText('#entry-label', !hasTradePlan ? 'ENTRY · WAIT' : direction === 'bullish' ? 'BUY ENTRY' : 'SELL ENTRY');
+  setText('#entry-hint', !hasTradePlan ? 'Wait until the chart checks pass' : 'Enter only with the stated confirmation');
   setText('#confidence', `CLARITY ${data.confidence}%`);
   setText('#confidence-value', `${data.confidence}%`);
   setText('#setup-text', data.setup);
