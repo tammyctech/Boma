@@ -372,10 +372,10 @@ function renderAnalysis(data) {
   const direction = data.direction;
   const hasDirection = Boolean(data.directional_setup ?? data.tradeable_setup);
   const fullyVerified = Boolean(data.tradeable_setup);
-  const decision = !hasDirection ? 'WAIT / NO TRADE' : direction === 'bullish' ? (fullyVerified ? 'BUY / LONG' : 'BUY / LONG BIAS') : (fullyVerified ? 'SELL / SHORT' : 'SELL / SHORT BIAS');
-  setText('#decision-label', fullyVerified ? 'TRADE DECISION' : hasDirection ? 'DIRECTIONAL BIAS · NO TRADE' : 'TRADE DECISION');
+  const decision = !fullyVerified ? 'WAIT' : direction === 'bullish' ? 'BUY' : 'SELL';
+  setText('#decision-label', 'TRADE DECISION');
   setText('#bias', decision);
-  document.querySelector('#bias').className = !hasDirection ? 'neutral-text' : direction === 'bullish' ? 'buy-text' : 'sell-text';
+  document.querySelector('#bias').className = !fullyVerified ? 'neutral-text' : direction === 'bullish' ? 'buy-text' : 'sell-text';
   setText('#entry-label', !fullyVerified ? 'ENTRY · WAIT' : direction === 'bullish' ? 'BUY ENTRY' : 'SELL ENTRY');
   const needsLabelCheck = data.instrument_match === 'unclear' || data.timeframe_match === 'unclear';
   setText('#entry-hint', !hasDirection ? 'Wait until the chart checks pass' : fullyVerified ? 'Enter only with the stated confirmation' : needsLabelCheck ? 'Verify the chart pair and timeframe before entry' : 'Directional bias only; key prices need confirmation');
@@ -388,6 +388,7 @@ function renderAnalysis(data) {
   setText('#stop-level', data.stop_loss);
   setText('#target-level', data.take_profit_1);
   setText('#second-target', `Target 2 · ${data.take_profit_2 || '—'}`);
+  setText('#third-target', `Target 3 · ${data.take_profit_3 || 'Not justified'}`);
   setText('#risk-reward', data.risk_reward);
   if (data.data_source === 'Binance Spot' && data.tradeable_setup) {
     const entryLow = Number(String(data.entry_low).replaceAll(',', ''));
@@ -400,8 +401,12 @@ function renderAnalysis(data) {
     }
   }
   setText('#observations', (data.observations || []).join(' · '));
+  setText('#market-structure', `Market structure: ${data.market_structure || data.setup || 'Not clear from the chart'}`);
+  setText('#confidence-basis', `Confidence evidence: ${data.confidence_basis || 'Based on visible chart clarity and alignment; not a win probability.'}`);
+  setText('#risk-level', `Risk level: ${data.risk_level || 'Unassessed'}`);
   setText('#confirmation', `Confirm: ${data.confirmation}`);
   setText('#invalidation', `Invalidation: ${data.invalidation}`);
+  setText('#final-instruction', fullyVerified ? `Next step: ${data.final_instruction || 'Wait for candle close confirmation.'}` : 'Next step: NO TRADE. WAIT FOR BETTER CONFIRMATION.');
   const caution = data.data_source
     ? `${data.tradeability_reason} ${data.caution || ''}`
     : fullyVerified ? data.tradeability_reason : `${data.tradeability_reason} ${data.caution || ''}`;
@@ -642,7 +647,9 @@ document.querySelectorAll('.bottom-nav-item').forEach(link => link.addEventListe
 
 function updateSizing() {
   const balance = Math.max(0, Number(document.querySelector('#balance').value) || 0);
-  const risk = Math.max(0, Number(document.querySelector('#risk').value) || 0);
+  const riskInput = document.querySelector('#risk');
+  if (Number(riskInput.value) > 1) riskInput.value = '1';
+  const risk = Math.max(0, Number(riskInput.value) || 0);
   const stop = Math.max(0, Number(document.querySelector('#stop-distance').value) || 0);
   const pipValue = Math.max(0, Number(document.querySelector('#pip-value').value) || 0);
   const currency = document.querySelector('#currency').value;

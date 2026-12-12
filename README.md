@@ -36,9 +36,9 @@ Vercel's standard function request body limit is 4.5 MB, so Boma limits screensh
 - Configurable AI provider: OpenAI for regular use or OpenRouter's free NVIDIA vision model for evaluation.
 - Instrument and timeframe selection, including EUR/USD, GBP/USD, USD/JPY, Gold/USD, BTC/USD, BTC/USDT, seconds, minutes, hours, and daily charts.
 - Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).
-- Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
-- A server-side no-trade gate separates directional bias from an actionable plan; it blocks plans for unclear charts, neutral bias, confirmed pair/timeframe mismatches, or missing critical prices while preserving any readable levels for review.
-- Position sizing from balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot.
+- Structured image analysis for chart readability, market structure, visible setup, candidate entry/stop/target levels, confirmation, invalidation, risk level, and confidence evidence.
+- A server-side no-trade gate separates directional bias from an actionable plan; it requires confirmed pair/timeframe labels, valid directional stop/target levels, and at least 1:2 calculated risk-to-reward before displaying BUY or SELL.
+- Position sizing from balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot; the app caps risk at 1% per trade.
 - On-device trade journal for saving plans, tracking outcome and realized P/L, and adding notes.
 - /api/health reports whether an AI key is configured; /api/analyze handles screenshots; /api/market/candles and /api/analyze/live support live BTC/USDT.
 
