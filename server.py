@@ -36,8 +36,28 @@ load_dotenv()
 HOST = os.environ.get("BOMA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BOMA_PORT", "8000"))
 OPENAI_MODEL = os.environ.get("BOMA_OPENAI_MODEL", "gpt-5.4-mini")
+OPENROUTER_MODEL = os.environ.get("BOMA_OPENROUTER_MODEL", "openrouter/free")
 MAX_UPLOAD = 4 * 1024 * 1024
 MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+
+
+def ai_provider_config():
+    provider = os.environ.get("BOMA_AI_PROVIDER", "openai").strip().lower()
+    if provider == "openrouter":
+        return {
+            "provider": provider,
+            "key": os.environ.get("OPENROUTER_API_KEY", "").strip(),
+            "model": OPENROUTER_MODEL,
+            "url": "https://openrouter.ai/api/v1/responses",
+        }
+    if provider == "openai":
+        return {
+            "provider": provider,
+            "key": os.environ.get("OPENAI_API_KEY", "").strip(),
+            "model": OPENAI_MODEL,
+            "url": "https://api.openai.com/v1/responses",
+        }
+    return {"provider": provider, "key": "", "model": "", "url": ""}
 
 SCHEMA = {
     "type": "object",
@@ -75,9 +95,14 @@ def extract_response_text(response: dict) -> str:
 
 
 def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timeframes: list[str], trading_style: str, analysis_method: str, account: dict) -> dict:
-    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    ai_config = ai_provider_config()
+    provider = ai_config["provider"]
+    api_key = ai_config["key"]
+    if not ai_config["url"]:
+        raise RuntimeError("Set BOMA_AI_PROVIDER to openai or openrouter in .env, then restart Boma.")
     if not api_key or api_key == "replace_me":
-        raise RuntimeError("Add your OpenAI API key to .env, save the file, then restart Boma.")
+        key_name = "OPENROUTER_API_KEY" if provider == "openrouter" else "OPENAI_API_KEY"
+        raise RuntimeError(f"Add {key_name} to .env, save the file, then restart Boma.")
     chart_images = []
     for image, mime, timeframe in images:
         encoded = base64.b64encode(image).decode("ascii")
@@ -109,7 +134,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         "An entry_low/high can be the same value if only one price is visible. Use concise plain text values with units where appropriate."
     )
     payload = {
-        "model": OPENAI_MODEL,
+        "model": ai_config["model"],
         "store": False,
         "input": [
             {"role": "system", "content": [{"type": "input_text", "text": system_prompt}]},
@@ -118,10 +143,13 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         "text": {"format": {"type": "json_schema", "name": "boma_chart_analysis", "strict": True, "schema": SCHEMA}},
         "max_output_tokens": 1200,
     }
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    if provider == "openrouter":
+        headers["X-Title"] = "Boma Chart Analysis"
     request = urllib.request.Request(
-        "https://api.openai.com/v1/responses",
+        ai_config["url"],
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:
@@ -134,9 +162,9 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         except json.JSONDecodeError:
             message = ""
         if error.code in (401, 403):
-            raise RuntimeError("OpenAI rejected the API key. Check that it is active and belongs to an API project.") from error
+            raise RuntimeError(f"{provider.title()} rejected the API key or selected model. Check the key and account access.") from error
         if error.code == 429:
-            raise RuntimeError("OpenAI rate limit or account quota reached. Check API billing and try again.") from error
+            raise RuntimeError(f"{provider.title()} usage limit reached. Check the provider's free-tier limits or try again later.") from error
         raise RuntimeError(message or f"OpenAI returned HTTP {error.code}.") from error
     except (urllib.error.URLError, TimeoutError) as error:
         raise RuntimeError("Could not reach OpenAI. Check the server network and try again.") from error
@@ -192,9 +220,9 @@ class BomaHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/api/health":
-            key = os.environ.get("OPENAI_API_KEY", "").strip()
-            configured = bool(key) and key != "replace_me"
-            self.send_json(200, {"ok": True, "configured": configured, "model": OPENAI_MODEL})
+            config = ai_provider_config()
+            configured = bool(config["key"]) and config["key"] != "replace_me" and bool(config["url"])
+            self.send_json(200, {"ok": True, "configured": configured, "provider": config["provider"], "model": config["model"]})
             return
         relative = unquote(path.lstrip("/")) or "index.html"
         target = (ROOT / relative).resolve()

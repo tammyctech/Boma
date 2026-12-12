@@ -4,6 +4,7 @@ const addChartButton = document.querySelector('#add-chart-button');
 const toast = document.querySelector('#toast');
 const apiStatus = document.querySelector('#api-status');
 const journalModal = document.querySelector('#journal-modal');
+const riskModal = document.querySelector('#risk-modal');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
 const chartTimeframes = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
@@ -118,9 +119,17 @@ async function checkServer() {
   try {
     const response = await fetch('/api/health');
     const status = await response.json();
-    apiStatus.innerHTML = `<i></i> ${status.configured ? 'API KEY SET' : 'ADD API KEY'}`;
+    const providerName = status.provider === 'openrouter' ? 'OPENROUTER FREE' : status.provider === 'openai' ? 'OPENAI' : 'UNKNOWN PROVIDER';
+    apiStatus.innerHTML = `<i></i> ${status.configured ? `${providerName} READY` : `ADD ${providerName} KEY`}`;
     apiStatus.classList.toggle('api-ready', status.configured);
-    if (!status.configured) apiStatus.title = 'Set OPENAI_API_KEY in .env and restart Boma.';
+    if (!status.configured) {
+      if (status.provider !== 'openai' && status.provider !== 'openrouter') {
+        apiStatus.title = 'Set BOMA_AI_PROVIDER to openai or openrouter in .env.';
+      } else {
+        const keyName = status.provider === 'openrouter' ? 'OPENROUTER_API_KEY' : 'OPENAI_API_KEY';
+        apiStatus.title = `Set ${keyName} in .env and restart Boma.`;
+      }
+    }
   } catch {
     apiStatus.innerHTML = '<i></i> SERVER OFFLINE';
     apiStatus.title = 'Run python3 server.py to start Boma.';
@@ -286,11 +295,30 @@ document.querySelector('#journal-link').addEventListener('click', event => {
   event.preventDefault();
   renderJournal();
   journalModal.classList.remove('hidden');
-  document.querySelector('.journal-close').focus();
+  document.querySelector('#journal-modal .journal-close').focus();
+});
+document.querySelector('#risk-link').addEventListener('click', event => {
+  event.preventDefault();
+  riskModal.classList.remove('hidden');
+  document.querySelector('#risk-modal .journal-close').focus();
 });
 document.querySelectorAll('[data-close-journal]').forEach(button => button.addEventListener('click', () => journalModal.classList.add('hidden')));
+function activateBottomNav(link) {
+  document.querySelectorAll('.bottom-nav-item').forEach(item => {
+    item.classList.remove('active');
+    item.removeAttribute('aria-current');
+  });
+  link.classList.add('active');
+  link.setAttribute('aria-current', 'page');
+}
+function closeRiskModal() {
+  riskModal.classList.add('hidden');
+  activateBottomNav(document.querySelector('.bottom-nav-item[href="#analysis"]'));
+}
+document.querySelectorAll('[data-close-risk]').forEach(button => button.addEventListener('click', closeRiskModal));
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !journalModal.classList.contains('hidden')) journalModal.classList.add('hidden');
+  if (event.key === 'Escape' && !riskModal.classList.contains('hidden')) closeRiskModal();
 });
 journalList.addEventListener('change', event => {
   const id = event.target.dataset.id;
@@ -320,12 +348,7 @@ document.querySelector('#clear-journal').addEventListener('click', () => {
 updateJournalCount();
 
 document.querySelectorAll('.bottom-nav-item').forEach(link => link.addEventListener('click', () => {
-  document.querySelectorAll('.bottom-nav-item').forEach(item => {
-    item.classList.remove('active');
-    item.removeAttribute('aria-current');
-  });
-  link.classList.add('active');
-  link.setAttribute('aria-current', 'page');
+  activateBottomNav(link);
 }));
 
 function updateSizing() {
