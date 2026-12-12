@@ -203,7 +203,13 @@ analyzeButton.addEventListener('click', async () => {
   analyzeButton.querySelector('span:first-child').textContent = charts.length > 1 ? 'Comparing timeframes…' : 'Reading chart…';
   try {
     const response = await fetch('/api/analyze', {method: 'POST', body: form});
-    const payload = await response.json();
+    const responseText = await response.text();
+    let payload;
+    try {
+      payload = JSON.parse(responseText);
+    } catch {
+      throw new Error(`The deployed server returned an unexpected response (HTTP ${response.status}). Check the Vercel Function logs.`);
+    }
     if (!response.ok) throw new Error(payload.error || 'Could not analyze the screenshot.');
     renderAnalysis(payload.analysis);
     showToast(charts.length > 1 ? 'Multi-timeframe analysis is ready. Review the alignment and levels.' : 'Chart analysis is ready. Review the levels before trading.');

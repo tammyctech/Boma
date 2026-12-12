@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import sys
+import traceback
 import urllib.error
 import urllib.request
 from email import policy
@@ -452,6 +453,7 @@ class BomaHandler(BaseHTTPRequestHandler):
         except RuntimeError as error:
             self.send_json(503, {"error": str(error)})
         except Exception:
+            traceback.print_exc(file=sys.stderr)
             self.send_json(500, {"error": "Unexpected server error. Check the server log and try again."})
 
     @staticmethod
