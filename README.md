@@ -1,6 +1,6 @@
 # Boma
 
-Boma analyzes trading-chart screenshots with OpenAI or OpenRouter. The browser sends the images and trade-sizing inputs to the Python server; the server validates the upload, calls the selected provider with image input and structured output, calculates risk-based lot size, and returns the result. Boma does not retain uploaded images or analysis history.
+Boma analyzes one trading-chart screenshot per request with OpenAI or OpenRouter. The browser sends the image and trade-sizing inputs to the Python server; the server validates the upload, calls the selected provider with image input and structured output, calculates risk-based lot size, and returns the result. Boma does not retain uploaded images or analysis history.
 
 ## Run locally
 
@@ -30,8 +30,7 @@ Vercel's standard function request body limit is 4.5 MB, so Boma limits screensh
 
 ## Features
 
-- PNG, JPEG, and WEBP chart uploads with drag-and-drop, previews, up to three labeled timeframes per analysis, and a 4 MB combined upload limit.
-- Multi-timeframe comparison that reports aligned, mixed, or conflicting chart structure and blocks a conditional plan when uploaded timeframes conflict.
+- One PNG, JPEG, or WEBP chart screenshot per analysis, with drag-and-drop, preview, a selected timeframe, and a 4 MB upload limit.
 - Configurable AI provider: OpenAI for regular use or OpenRouter's free model router for limited evaluation.
 - Instrument and timeframe selection, including seconds, minutes, hours, and daily charts.
 - Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).

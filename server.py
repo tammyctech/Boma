@@ -202,27 +202,24 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         "Confidence is how legible and internally consistent the visible setup is, not the probability of profit. "
         "Only identify an entry zone, stop and targets when their prices can be reasonably read or derived from visible price structure; "
         "otherwise use 'Not readable'. Do not infer a current live price from a static screenshot. "
-        "When multiple screenshots are supplied, compare their visible structure across the labeled timeframes. "
-        "Use longer timeframes for context and shorter timeframes for execution detail, but do not assume the screenshots were captured at the same moment. "
-        "Mark timeframe_alignment as aligned, mixed, conflicting, or single timeframe. If clearly opposing timeframe structures make the setup unreliable, set direction to neutral and recommend waiting. "
-        "Never combine price levels from different timeframes without identifying which chart they came from. "
+        "Analyze the single supplied screenshot only. Set timeframe_alignment to single timeframe. "
         "For a confirmed, tradeable bullish setup, state a conditional BUY/LONG scenario; for a confirmed, tradeable bearish setup, state a conditional SELL/SHORT scenario. "
         "Give a readable entry price or zone, a stop-loss invalidation price, and one or more take-profit prices when visible. Explain the entry trigger in confirmation. Do not say to enter immediately from a static screenshot or imply certainty. "
         "Compare the instrument selected by the user with the symbol visibly printed on the chart; report instrument_match as match, mismatch, or unclear. "
-        "For each screenshot, report the timeframe visibly labeled in the chart interface, in image order, in timeframes_seen; use 'Not readable' if there is no clear timeframe label. "
+        "Report the timeframe visibly labeled in the chart interface in timeframes_seen; use 'Not readable' if there is no clear timeframe label. "
         "Do not infer a chart timeframe from the date range or candle spacing. Report concise standard labels only (10s, 1m, 5m, 15m, 30m, 1H, 4H, 1D, or Not readable). Compare those visible labels with the user-selected timeframes and report timeframe_match as match, mismatch, or unclear."
         " Keep the structured response compact: setup up to 45 words, no more than 3 short observations, and brief confirmation, invalidation, and caution text. Avoid repeating the same point across fields."
     )
     chart_labels = "; ".join(f"Image {index + 1}: {timeframe}" for index, timeframe in enumerate(timeframes))
     prompt = (
-        f"Analyze the supplied trading chart screenshot(s) for {instrument}. Screenshot order and timeframe labels: {chart_labels}. "
+        f"Analyze the supplied trading chart screenshot for {instrument}. Selected timeframe: {chart_labels}. "
         f"User's trade horizon: {trading_style}. Requested analysis method: {analysis_method}. "
         f"Account balance: {account['balance']} {account['currency']}; max risk: {account['risk_percent']}%; "
         f"stop distance input: {account['stop_distance']} pips; pip value per standard lot supplied by user: "
         f"{account['pip_value']} {account['currency']}. "
         "Apply the requested method only where the screenshot contains the needed evidence. Do not claim to see indicators, liquidity sweeps, order blocks, or other method-specific signals that are not clearly visible. "
-        "Tailor the scenario to the selected trade horizon and compare the selected chart timeframes. If they conflict or are a poor match, state that in caution and avoid forcing a setup. "
-        "Return the requested structured fields, including instrument_match, timeframes_seen, timeframe_match, and timeframe_alignment. State explicitly whether the conditional direction is BUY/LONG, SELL/SHORT, or neutral, and tie the entry zone, stop, and targets to the visible chart. Explain how the visible structures relate and identify which timeframe supports any important levels. "
+        "Tailor the scenario to the selected trade horizon and this chart's selected timeframe. "
+        "Return the requested structured fields, including instrument_match, timeframes_seen, timeframe_match, and timeframe_alignment. State explicitly whether the conditional direction is BUY/LONG, SELL/SHORT, or neutral, and tie the entry zone, stop, and targets to the visible chart. "
         "An entry_low/high can be the same value if only one price is visible. Use concise plain text values with units where appropriate."
     )
     payload = {
@@ -263,12 +260,12 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
     if api_response.get("status") == "incomplete":
         reason = (api_response.get("incomplete_details") or {}).get("reason")
         if reason == "max_output_tokens":
-            raise RuntimeError("The analysis model ran out of response space. Try fewer screenshots or a different model.")
+            raise RuntimeError("The analysis model ran out of response space. Retry, or choose a model with a larger response limit.")
         raise RuntimeError("The analysis model did not finish its response. Please retry.")
     try:
         result = parse_analysis_result(api_response)
     except (ValueError, json.JSONDecodeError) as error:
-        raise RuntimeError("The analysis model returned a response Boma could not structure. Retry, or try one screenshot or another model.") from error
+        raise RuntimeError("The analysis model returned a response Boma could not structure. Retry, or choose another model.") from error
     result["confidence"] = max(0, min(100, int(result.get("confidence", 0))))
     critical_levels = ("entry_low", "entry_high", "stop_loss", "take_profit_1", "risk_reward")
     missing_markers = ("not readable", "unreadable", "not available", "unclear", "unknown", "not shown", "cannot determine", "unable to determine")
@@ -309,11 +306,11 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
     elif instrument_match == "unclear":
         result["tradeability_reason"] = "The chart instrument could not be confirmed. Wait until the instrument label is clear before using this analysis."
     elif timeframe_match == "mismatch":
-        result["tradeability_reason"] = "The timeframe selected for one or more screenshots does not match the chart labels. Correct the screenshot timeframe selections and analyze again."
+        result["tradeability_reason"] = "The selected screenshot timeframe does not match the chart label. Correct the timeframe selection and analyze again."
     elif timeframe_match == "unclear":
-        result["tradeability_reason"] = "The timeframe labels could not be confirmed. Check each screenshot's timeframe before using this analysis."
+        result["tradeability_reason"] = "The timeframe label could not be confirmed. Check the screenshot timeframe before using this analysis."
     elif alignment == "conflicting":
-        result["tradeability_reason"] = "The uploaded timeframes conflict. Wait for clearer alignment before considering a setup."
+        result["tradeability_reason"] = "The chart structure is conflicting. Wait for clearer alignment before considering a setup."
     else:
         result["tradeability_reason"] = "A complete set of visible levels was not confirmed. Wait for clearer chart evidence." if not tradeable else "Conditional setup only; verify every level on your trading platform."
     if not tradeable:
@@ -384,7 +381,7 @@ class BomaHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "A chart image is required."})
                 return
             if int(raw_length) > MAX_UPLOAD + 128 * 1024:
-                self.send_json(413, {"error": "Combined screenshots must stay under the 4 MB upload limit."})
+                self.send_json(413, {"error": "Keep the screenshot under the 4 MB upload limit."})
                 return
             content_type = self.headers.get("Content-Type", "")
             if not content_type.lower().startswith("multipart/form-data;"):
@@ -407,34 +404,32 @@ class BomaHandler(BaseHTTPRequestHandler):
             if not uploads:
                 self.send_json(400, {"error": "A chart image is required."})
                 return
-            if len(uploads) > 3:
-                self.send_json(400, {"error": "Upload no more than 3 timeframe screenshots."})
+            if len(uploads) > 1:
+                self.send_json(400, {"error": "Upload one chart screenshot per analysis."})
                 return
             try:
                 raw_timeframes = json.loads(fields.get("timeframes", "[]"))
             except json.JSONDecodeError as error:
-                raise ValueError("Choose a supported timeframe for each screenshot.") from error
+                raise ValueError("Choose a supported timeframe for the screenshot.") from error
             if not raw_timeframes:
                 raw_timeframes = [fields.get("timeframe", "1H")]
             if not isinstance(raw_timeframes, list) or len(raw_timeframes) != len(uploads):
-                raise ValueError("Each uploaded screenshot needs its own timeframe.")
+                raise ValueError("Choose one timeframe for the screenshot.")
             timeframes = [self.choice(value, SUPPORTED_TIMEFRAMES, "chart timeframe") for value in raw_timeframes]
-            if len(set(timeframes)) != len(timeframes):
-                raise ValueError("Choose a different timeframe for each screenshot.")
             images = []
             total_image_bytes = 0
             for mime, image, filename in uploads:
                 if not image:
-                    raise ValueError("One of the uploaded chart screenshots is empty.")
+                    raise ValueError("The uploaded chart screenshot is empty.")
                 if mime not in MIME_TYPES:
-                    self.send_json(415, {"error": "Upload PNG, JPG or WEBP screenshots."})
+                    self.send_json(415, {"error": "Upload a PNG, JPG or WEBP screenshot."})
                     return
                 total_image_bytes += len(image)
                 if total_image_bytes > MAX_UPLOAD:
-                    self.send_json(413, {"error": "Combined screenshots must stay under the 4 MB upload limit."})
+                    self.send_json(413, {"error": "Keep the screenshot under the 4 MB upload limit."})
                     return
                 if not image.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"RIFF")):
-                    self.send_json(415, {"error": "One of the uploaded files is not a valid supported image."})
+                    self.send_json(415, {"error": "The uploaded file is not a valid supported image."})
                     return
                 images.append((image, mime, timeframes[len(images)]))
             account = {
