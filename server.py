@@ -38,7 +38,11 @@ load_dotenv()
 HOST = os.environ.get("BOMA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BOMA_PORT", "8000"))
 OPENAI_MODEL = os.environ.get("BOMA_OPENAI_MODEL", "gpt-5.4-mini")
-OPENROUTER_MODEL = os.environ.get("BOMA_OPENROUTER_MODEL", "openrouter/free")
+OPENROUTER_FAST_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+OPENROUTER_MODEL = os.environ.get("BOMA_OPENROUTER_MODEL", OPENROUTER_FAST_MODEL).strip()
+# Older deployments may still pin the free router from the original setup instructions.
+if OPENROUTER_MODEL == "openrouter/free":
+    OPENROUTER_MODEL = OPENROUTER_FAST_MODEL
 MAX_UPLOAD = 4 * 1024 * 1024
 MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 SUPPORTED_TIMEFRAMES = ("10s", "1m", "5m", "15m", "30m", "1H", "4H", "1D")
@@ -233,8 +237,8 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         "max_output_tokens": 4000,
     }
     if provider == "openrouter":
-        # Keep the free model router, but favor the quickest serving provider for its selection.
-        payload["provider"] = {"sort": "throughput"}
+        # Bound deliberation for a quicker, compact chart read on the selected vision model.
+        payload["reasoning"] = {"effort": "low"}
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     if provider == "openrouter":
         headers["X-Title"] = "Boma Chart Analysis"

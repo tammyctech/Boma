@@ -9,7 +9,7 @@ Requirements: Python 3.10 or newer and a key from the selected AI provider.
 1. Copy `.env.example` to `.env`.
 2. Choose a provider:
    - OpenAI: set `BOMA_AI_PROVIDER=openai` and add your key to `OPENAI_API_KEY`.
-   - Free trial: set `BOMA_AI_PROVIDER=openrouter`, create an OpenRouter API key, and add it to `OPENROUTER_API_KEY`. Leave `BOMA_OPENROUTER_MODEL=openrouter/free` to let OpenRouter choose an available free model that supports images and structured output.
+   - Free trial: set `BOMA_AI_PROVIDER=openrouter`, create an OpenRouter API key, and add it to `OPENROUTER_API_KEY`. Boma uses NVIDIA Nemotron 3.5 Super VL Free by default for image analysis and structured output. Set `BOMA_OPENROUTER_MODEL` to another compatible OpenRouter model if needed.
 3. Keep the unused provider key blank or unchanged, and never commit real keys.
 4. Start Boma from this directory:
 
@@ -31,7 +31,7 @@ Vercel's standard function request body limit is 4.5 MB, so Boma limits screensh
 ## Features
 
 - One PNG, JPEG, or WEBP chart screenshot per analysis, with drag-and-drop, preview, a selected timeframe, and a 4 MB upload limit.
-- Configurable AI provider: OpenAI for regular use or OpenRouter's free model router for limited evaluation.
+- Configurable AI provider: OpenAI for regular use or OpenRouter's free NVIDIA vision model for evaluation.
 - Instrument and timeframe selection, including seconds, minutes, hours, and daily charts.
 - Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).
 - Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
