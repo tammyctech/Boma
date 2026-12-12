@@ -323,6 +323,7 @@ button,a,select,input,textarea{font-family:var(--sans)}
 .check-match{border-color:#dce8d8;background:#edf4eb;color:#42694a}
 .check-mismatch{border-color:#ecd7d2;background:#faf0ed;color:#965247;font-weight:600}
 .check-unclear{border-color:#eee4ce;background:#f8f3e9;color:#8a6d37}
+.toast{z-index:40;bottom:calc(84px + env(safe-area-inset-bottom));width:max-content;max-width:min(560px,calc(100vw - 28px));white-space:normal;text-align:center;line-height:1.5}
 .risk-dialog{overflow:auto;padding:0}
 .risk-dialog .risk-intro{margin:19px 22px 0;color:#738075;font-size:11px;line-height:1.6}
 .risk-dialog .sizing-panel{min-height:unset;border:0;border-radius:0;background:#fff;box-shadow:none;padding:15px 22px 22px}
