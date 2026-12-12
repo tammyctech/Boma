@@ -36,7 +36,7 @@ load_dotenv()
 HOST = os.environ.get("BOMA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BOMA_PORT", "8000"))
 OPENAI_MODEL = os.environ.get("BOMA_OPENAI_MODEL", "gpt-5.4-mini")
-MAX_UPLOAD = 10 * 1024 * 1024
+MAX_UPLOAD = 4 * 1024 * 1024
 MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 
 SCHEMA = {
@@ -213,7 +213,7 @@ class BomaHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "A chart image is required."})
                 return
             if int(raw_length) > MAX_UPLOAD + 128 * 1024:
-                self.send_json(413, {"error": "Image is over the 10 MB limit."})
+                self.send_json(413, {"error": "Image is over the 4 MB limit."})
                 return
             content_type = self.headers.get("Content-Type", "")
             if not content_type.lower().startswith("multipart/form-data;"):
@@ -241,7 +241,7 @@ class BomaHandler(BaseHTTPRequestHandler):
                 self.send_json(415, {"error": "Upload a PNG, JPG or WEBP screenshot."})
                 return
             if len(image) > MAX_UPLOAD:
-                self.send_json(413, {"error": "Image is over the 10 MB limit."})
+                self.send_json(413, {"error": "Image is over the 4 MB limit."})
                 return
             if not image.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"RIFF")):
                 self.send_json(415, {"error": "The uploaded file is not a valid supported image."})

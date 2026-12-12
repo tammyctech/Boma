@@ -32,8 +32,8 @@ function setFile(file) {
     showToast('Choose a PNG, JPG or WEBP chart screenshot.');
     return;
   }
-  if (file.size > 10 * 1024 * 1024) {
-    showToast('This image is over 10 MB. Choose a smaller screenshot.');
+  if (file.size > 4 * 1024 * 1024) {
+    showToast('This image is over 4 MB. Choose a smaller screenshot.');
     return;
   }
   selectedFile = file;

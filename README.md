@@ -15,9 +15,18 @@ Requirements: Python 3.9 or newer, an OpenAI API key, and API billing enabled fo
 
 The key stays on the server. Do not put it in app.js or another browser file. The default model is gpt-5.4-mini; set BOMA_OPENAI_MODEL to another image-capable model enabled for your API project if needed.
 
+## Deploy to Vercel
+
+1. Push this project to the `tammyctech/Boma` GitHub repository.
+2. In Vercel, import that repository and keep the project root as the Root Directory. Vercel serves the frontend files and deploys the Python functions in `api/`.
+3. In the Vercel project settings, add `OPENAI_API_KEY` as an encrypted environment variable for Production (and Preview if needed). Never add the key to a frontend variable such as `VITE_*` or commit it to Git.
+4. Deploy the project. The live `/api/health` endpoint should report whether the key is configured.
+
+Vercel's standard function request body limit is 4.5 MB, so Boma limits screenshot uploads to 4 MB to leave room for multipart form data. Analysis functions allow up to 60 seconds per request.
+
 ## Features
 
-- PNG, JPEG, and WEBP chart uploads with drag-and-drop, preview, 10 MB upload limit, and server-side validation.
+- PNG, JPEG, and WEBP chart uploads with drag-and-drop, preview, 4 MB upload limit, and server-side validation.
 - Instrument and timeframe selection.
 - Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).
 - Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
