@@ -35,7 +35,7 @@ Vercel's standard function request body limit is 4.5 MB, so Boma limits screensh
 - Instrument and timeframe selection, including EUR/USD, GBP/USD, USD/JPY, Gold/USD, BTC/USD, BTC/USDT, seconds, minutes, hours, and daily charts.
 - Trade horizon selection (scalping, day, swing, or position) and analysis method selection (price action, support/resistance, trend-following, breakout, SMC, or indicator-based).
 - Structured image analysis for chart readability, directional bias, visible setup, candidate entry/stop/target levels, observations, confirmation, and invalidation.
-- A server-side no-trade gate hides entry/stop/target levels when the model reports an unreadable chart, neutral bias, or missing critical levels.
+- A server-side no-trade gate separates directional bias from an actionable plan; it blocks plans for unclear charts, neutral bias, confirmed pair/timeframe mismatches, or missing critical prices while preserving any readable levels for review.
 - Position sizing from balance, risk percentage, stop distance, account currency, and user-supplied pip value per standard lot.
 - On-device trade journal for saving plans, tracking outcome and realized P/L, and adding notes.
 - /api/health reports whether a key is configured; /api/analyze performs analysis.
