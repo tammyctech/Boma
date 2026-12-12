@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import sys
+import time
 import traceback
 import urllib.error
 import urllib.request
@@ -16,7 +17,7 @@ from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 ROOT = Path(__file__).resolve().parent
 
@@ -46,6 +47,7 @@ if OPENROUTER_MODEL == "openrouter/free":
 MAX_UPLOAD = 4 * 1024 * 1024
 MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 SUPPORTED_TIMEFRAMES = ("10s", "1m", "5m", "15m", "30m", "1H", "4H", "1D")
+LIVE_INTERVALS = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "1h", "4H": "4h", "1D": "1d"}
 
 
 def ai_provider_config():
@@ -113,6 +115,135 @@ def numeric_price(value: str) -> float | None:
         return float(match.group(0).replace(",", ""))
     except ValueError:
         return None
+
+
+def fetch_live_candles(timeframe: str, limit: int = 120) -> list[dict]:
+    interval = LIVE_INTERVALS.get(timeframe)
+    if not interval:
+        raise ValueError("Choose a live timeframe from 1m, 5m, 15m, 30m, 1H, 4H, or 1D.")
+    query = urlencode({"symbol": "BTCUSDT", "interval": interval, "limit": min(max(limit, 60), 250)})
+    request = urllib.request.Request(
+        f"https://data-api.binance.vision/api/v3/klines?{query}",
+        headers={"User-Agent": "BomaChartDesk/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:
+            rows = json.loads(response.read().decode("utf-8"))
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Binance returned unreadable market data. Try again shortly.") from error
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"Binance market data returned HTTP {error.code}. Try again shortly.") from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise RuntimeError("Could not reach Binance market data. Try again shortly.") from error
+    if not isinstance(rows, list):
+        raise RuntimeError("Binance returned an unexpected market-data response.")
+    candles = []
+    for row in rows:
+        try:
+            candles.append({
+                "time": int(row[0]) // 1000,
+                "open": float(row[1]), "high": float(row[2]),
+                "low": float(row[3]), "close": float(row[4]),
+                "volume": float(row[5]), "closed": int(row[6]) < int(time.time() * 1000),
+            })
+        except (IndexError, TypeError, ValueError):
+            continue
+    if len(candles) < 60:
+        raise RuntimeError("Binance returned too few candles for live analysis. Try another timeframe.")
+    return candles
+
+
+def analyze_live_candles(candles: list[dict], timeframe: str, trading_style: str, account: dict) -> dict:
+    closes = [candle["close"] for candle in candles]
+
+    def ema(values: list[float], period: int) -> float:
+        smoothing = 2 / (period + 1)
+        current = values[0]
+        for value in values[1:]:
+            current = value * smoothing + current * (1 - smoothing)
+        return current
+
+    ema20, ema50 = ema(closes[-100:], 20), ema(closes[-100:], 50)
+    changes = [closes[index] - closes[index - 1] for index in range(len(closes) - 14, len(closes))]
+    average_gain = sum(max(change, 0) for change in changes) / 14
+    average_loss = sum(max(-change, 0) for change in changes) / 14
+    rsi = 100 if average_loss == 0 else 100 - (100 / (1 + average_gain / average_loss))
+    true_ranges = []
+    for index in range(len(candles) - 14, len(candles)):
+        candle = candles[index]
+        previous_close = candles[index - 1]["close"]
+        true_ranges.append(max(candle["high"] - candle["low"], abs(candle["high"] - previous_close), abs(candle["low"] - previous_close)))
+    atr = sum(true_ranges) / len(true_ranges)
+    close = closes[-1]
+    recent, prior = candles[-8:], candles[-16:-8]
+    higher_high = max(item["high"] for item in recent) > max(item["high"] for item in prior)
+    higher_low = min(item["low"] for item in recent) > min(item["low"] for item in prior)
+    lower_high = max(item["high"] for item in recent) < max(item["high"] for item in prior)
+    lower_low = min(item["low"] for item in recent) < min(item["low"] for item in prior)
+    score = 0
+    score += 2 if close > ema20 and ema20 > ema50 else -2 if close < ema20 and ema20 < ema50 else 0
+    score += 1 if rsi >= 55 else -1 if rsi <= 45 else 0
+    score += 1 if higher_high and higher_low else -1 if lower_high and lower_low else 0
+    direction = "bullish" if score >= 2 else "bearish" if score <= -2 else "neutral"
+    swing_high = max(item["high"] for item in candles[-12:])
+    swing_low = min(item["low"] for item in candles[-12:])
+    overextended = atr > 0 and abs(close - ema20) > 2 * atr
+
+    def fmt(value: float) -> str:
+        return f"{value:,.2f}"
+
+    entry_low = entry_high = stop = target_one = target_two = "Not shown"
+    risk_reward = "Not shown"
+    tradeable = False
+    if direction == "bullish" and atr > 0 and not overextended:
+        entry_low_value, entry_high_value = close - atr * 0.10, close + atr * 0.05
+        stop_value = min(swing_low - atr * 0.15, entry_low_value - atr * 0.8)
+        risk = (entry_low_value + entry_high_value) / 2 - stop_value
+        if 0 < risk <= atr * 4:
+            entry_low, entry_high, stop = fmt(entry_low_value), fmt(entry_high_value), fmt(stop_value)
+            target_one, target_two = fmt((entry_low_value + entry_high_value) / 2 + risk * 1.5), fmt((entry_low_value + entry_high_value) / 2 + risk * 2)
+            risk_reward, tradeable = "1:1.50", True
+    elif direction == "bearish" and atr > 0 and not overextended:
+        entry_low_value, entry_high_value = close - atr * 0.05, close + atr * 0.10
+        stop_value = max(swing_high + atr * 0.15, entry_high_value + atr * 0.8)
+        risk = stop_value - (entry_low_value + entry_high_value) / 2
+        if 0 < risk <= atr * 4:
+            entry_low, entry_high, stop = fmt(entry_low_value), fmt(entry_high_value), fmt(stop_value)
+            target_one, target_two = fmt((entry_low_value + entry_high_value) / 2 - risk * 1.5), fmt((entry_low_value + entry_high_value) / 2 - risk * 2)
+            risk_reward, tradeable = "1:1.50", True
+    structure = "higher highs and higher lows" if higher_high and higher_low else "lower highs and lower lows" if lower_high and lower_low else "mixed swing structure"
+    trend = "EMA 20 is above EMA 50" if ema20 > ema50 else "EMA 20 is below EMA 50"
+    direction_word = "bullish" if direction == "bullish" else "bearish" if direction == "bearish" else "neutral"
+    confidence = min(90, 48 + abs(score) * 12)
+    if direction == "neutral":
+        reason = "Live indicators and swing structure do not agree on a direction; wait for clearer alignment."
+    elif overextended:
+        reason = f"{direction_word.capitalize()} bias found, but price is extended more than 2 ATR from EMA 20. Wait for a pullback before considering entry."
+    elif not tradeable:
+        reason = f"{direction_word.capitalize()} bias found, but a valid stop and target could not be formed from recent candle structure. No trade plan yet."
+    else:
+        reason = "Conditional rule-based plan from Binance Spot candles. Confirm price and execution costs on your exchange; this is educational information, not a profit guarantee."
+    entry_center = close
+    confirmation = f"Wait for a {timeframe} candle to confirm the {direction_word} continuation near {fmt(entry_center)}." if direction != "neutral" else "Wait for price and trend structure to align before considering a direction."
+    return {
+        "chart_readable": True, "instrument_seen": "BTC/USDT · Binance Spot",
+        "instrument_match": "match", "timeframes_seen": [timeframe],
+        "timeframe_match": "match", "timeframe_alignment": "single timeframe",
+        "direction": direction, "setup": f"Live {timeframe} read: {trend}; RSI (14) is {rsi:.1f}; structure is {structure}.",
+        "confidence": confidence, "entry_low": entry_low, "entry_high": entry_high,
+        "stop_loss": stop, "take_profit_1": target_one, "take_profit_2": target_two,
+        "risk_reward": risk_reward,
+        "observations": [f"BTC/USDT spot: {fmt(close)}", f"EMA 20 / 50: {fmt(ema20)} / {fmt(ema50)}", f"RSI (14): {rsi:.1f} · ATR (14): {fmt(atr)} · {structure}"],
+        "confirmation": confirmation,
+        "invalidation": f"The setup is invalid if price crosses {stop}." if tradeable else "The setup is invalidated if the live trend structure breaks.",
+        "caution": "Rule-based technical read of Binance Spot data, not broker prices or a profit guarantee. Confirm price and execution costs with your exchange.",
+        "directional_setup": direction != "neutral", "tradeable_setup": tradeable,
+        "tradeability_reason": reason, "missing_levels": [] if tradeable else ["entry, stop loss, and targets"],
+        "instrument_selected": "BTC/USDT", "timeframes": [timeframe], "timeframe": timeframe,
+        "trading_style": trading_style, "analysis_method": "Live trend and price-action rules",
+        "account": account, "risk_amount": round(float(account["balance"]) * float(account["risk_percent"]) / 100, 2),
+        "position_size_lots": 0, "data_source": "Binance Spot", "latest_price": close,
+    }
 
 SCHEMA = {
     "type": "object",
@@ -404,6 +535,17 @@ class BomaHandler(BaseHTTPRequestHandler):
             configured = bool(config["key"]) and config["key"] != "replace_me" and bool(config["url"])
             self.send_json(200, {"ok": True, "configured": configured, "provider": config["provider"], "model": config["model"]})
             return
+        if path == "/api/market/candles":
+            try:
+                query = parse_qs(urlparse(self.path).query)
+                timeframe = self.choice(query.get("timeframe", ["1H"])[0], tuple(LIVE_INTERVALS), "live timeframe")
+                candles = fetch_live_candles(timeframe)
+                self.send_json(200, {"pair": "BTC/USDT", "timeframe": timeframe, "source": "Binance Spot", "candles": candles})
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+            except RuntimeError as error:
+                self.send_json(503, {"error": str(error)})
+            return
         relative = unquote(path.lstrip("/")) or "index.html"
         target = (ROOT / relative).resolve()
         if ROOT not in target.parents and target != ROOT:
@@ -422,7 +564,11 @@ class BomaHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/analyze":
+        path = urlparse(self.path).path
+        if path in ("/api/analyze/live", "/api/analyze-live"):
+            self.do_live_analysis()
+            return
+        if path != "/api/analyze":
             self.send_json(404, {"error": "Route not found."})
             return
         try:
@@ -501,6 +647,38 @@ class BomaHandler(BaseHTTPRequestHandler):
         except Exception:
             traceback.print_exc(file=sys.stderr)
             self.send_json(500, {"error": "Unexpected server error. Check the server log and try again."})
+
+    def do_live_analysis(self):
+        try:
+            raw_length = self.headers.get("Content-Length", "0")
+            if not raw_length.isdigit() or int(raw_length) <= 0 or int(raw_length) > 16 * 1024:
+                raise ValueError("The live analysis request is invalid.")
+            payload = json.loads(self.rfile.read(int(raw_length)).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("The live analysis request is invalid.")
+            instrument = self.choice(payload.get("instrument", ""), ("BTC/USDT",), "live trading pair")
+            timeframe = self.choice(payload.get("timeframe", ""), tuple(LIVE_INTERVALS), "live timeframe")
+            trading_style = self.choice(payload.get("trading_style", "Day trading"), ("Scalping", "Day trading", "Swing trading", "Position trading"), "trade horizon")
+            account = {
+                "balance": self.number(str(payload.get("balance", "")), "account balance", 0.01, 1_000_000_000),
+                "currency": self.choice(payload.get("currency", "USD"), ("USD", "EUR", "GBP", "NGN"), "account currency"),
+                "risk_percent": self.number(str(payload.get("risk_percent", "")), "risk percentage", 0.1, 10),
+                "stop_distance": self.number(str(payload.get("stop_distance", "1")), "stop distance", 0.1, 1_000_000),
+                "pip_value": self.number(str(payload.get("pip_value", "1")), "pip value", 0.01, 1_000_000),
+            }
+            candles = fetch_live_candles(timeframe)
+            analysis = analyze_live_candles(candles, timeframe, trading_style, account)
+            analysis["instrument_selected"] = instrument
+            self.send_json(200, {"analysis": analysis})
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(400, {"error": "Send the live analysis settings as valid JSON."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self.send_json(500, {"error": "Unexpected live-analysis error. Try again."})
 
     @staticmethod
     def number(value: str | None, label: str, minimum: float, maximum: float) -> float:
