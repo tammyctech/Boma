@@ -211,6 +211,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         "Compare the instrument selected by the user with the symbol visibly printed on the chart; report instrument_match as match, mismatch, or unclear. "
         "For each screenshot, report the timeframe visibly labeled in the chart interface, in image order, in timeframes_seen; use 'Not readable' if there is no clear timeframe label. "
         "Do not infer a chart timeframe from the date range or candle spacing. Report concise standard labels only (10s, 1m, 5m, 15m, 30m, 1H, 4H, 1D, or Not readable). Compare those visible labels with the user-selected timeframes and report timeframe_match as match, mismatch, or unclear."
+        " Keep the structured response compact: setup up to 45 words, no more than 3 short observations, and brief confirmation, invalidation, and caution text. Avoid repeating the same point across fields."
     )
     chart_labels = "; ".join(f"Image {index + 1}: {timeframe}" for index, timeframe in enumerate(timeframes))
     prompt = (
@@ -232,7 +233,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
             {"role": "user", "content": [{"type": "input_text", "text": prompt}, *chart_images]},
         ],
         "text": {"format": {"type": "json_schema", "name": "boma_chart_analysis", "strict": True, "schema": SCHEMA}},
-        "max_output_tokens": 1800,
+        "max_output_tokens": 4000,
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     if provider == "openrouter":
