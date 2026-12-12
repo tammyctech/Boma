@@ -10,11 +10,40 @@ const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
 const chartTimeframes = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
+const welcomeSlides = [...document.querySelectorAll('.welcome-slide')];
+let welcomeIndex = 0;
 
-window.setTimeout(() => {
+function showWelcomeSlide(index) {
+  welcomeIndex = Math.max(0, Math.min(index, welcomeSlides.length - 1));
+  welcomeSlides.forEach((slide, slideIndex) => {
+    slide.classList.toggle('active', slideIndex === welcomeIndex);
+    slide.setAttribute('aria-hidden', slideIndex === welcomeIndex ? 'false' : 'true');
+  });
+  document.querySelectorAll('[data-go-slide]').forEach(dot => {
+    const active = Number(dot.dataset.goSlide) === welcomeIndex;
+    dot.classList.toggle('active', active);
+    dot.setAttribute('aria-current', active ? 'step' : 'false');
+  });
+  document.querySelector('#welcome-count').innerHTML = `${String(welcomeIndex + 1).padStart(2, '0')} <i>/</i> ${String(welcomeSlides.length).padStart(2, '0')}`;
+  document.querySelector('#welcome-back').disabled = welcomeIndex === 0;
+  const next = document.querySelector('#welcome-next');
+  next.innerHTML = welcomeIndex === welcomeSlides.length - 1 ? 'Start using Boma <span>→</span>' : 'Next <span>→</span>';
+}
+
+function closeWelcome() {
   splashScreen?.classList.add('is-leaving');
-  window.setTimeout(() => splashScreen?.remove(), 450);
-}, 1150);
+  splashScreen?.setAttribute('aria-hidden', 'true');
+  window.setTimeout(() => splashScreen?.remove(), 400);
+}
+
+document.querySelector('#welcome-next').addEventListener('click', () => {
+  if (welcomeIndex === welcomeSlides.length - 1) closeWelcome();
+  else showWelcomeSlide(welcomeIndex + 1);
+});
+document.querySelector('#welcome-back').addEventListener('click', () => showWelcomeSlide(welcomeIndex - 1));
+document.querySelector('#welcome-skip').addEventListener('click', closeWelcome);
+document.querySelectorAll('[data-go-slide]').forEach(dot => dot.addEventListener('click', () => showWelcomeSlide(Number(dot.dataset.goSlide))));
+showWelcomeSlide(0);
 const chartEntries = [];
 let nextChartId = 0;
 let toastTimer;
