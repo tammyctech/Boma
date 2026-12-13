@@ -189,6 +189,7 @@ function openPairPicker() {
   pairPickerModal.classList.remove('hidden');
   pairPickerModal.setAttribute('aria-hidden', 'false');
   pairPickerTrigger.setAttribute('aria-expanded', 'true');
+  positionPickerPopup(pairPickerModal, pairPickerTrigger, 390, 500);
   requestAnimationFrame(() => pairPickerModal.classList.add('is-open'));
   pairPickerModal.querySelector(`[data-pair-value="${CSS.escape(pairSelect.value)}"]`)?.focus({ preventScroll: true });
 }
@@ -208,7 +209,9 @@ function closePairPicker() {
 
 function updateHorizonPicker() {
   const selected = document.querySelector('#trading-style').value;
-  document.querySelector('#trading-style-current').textContent = selected || 'Choose horizon';
+  const currentLabel = document.querySelector('#trading-style-current');
+  currentLabel.textContent = selected || 'Choose horizon';
+  currentLabel.classList.toggle('is-placeholder', !selected);
   horizonPickerTrigger.setAttribute('aria-expanded', String(!horizonPickerModal.classList.contains('hidden')));
   document.querySelectorAll('[data-horizon-value]').forEach(option => {
     option.classList.toggle('selected', option.dataset.horizonValue === selected);
@@ -221,11 +224,31 @@ function openHorizonPicker() {
   horizonPickerModal.classList.remove('is-closing', 'hidden');
   horizonPickerModal.setAttribute('aria-hidden', 'false');
   updateHorizonPicker();
+  positionPickerPopup(horizonPickerModal, horizonPickerTrigger, 320, 340);
   requestAnimationFrame(() => horizonPickerModal.classList.add('is-open'));
   const selected = document.querySelector('#trading-style').value;
   const options = [...horizonPickerModal.querySelectorAll('[data-horizon-value]')];
   (options.find(option => option.dataset.horizonValue === selected) || options[0])?.focus({preventScroll:true});
 }
+
+function positionPickerPopup(modal, trigger, width, height) {
+  if (!window.matchMedia('(min-width: 601px)').matches) return;
+  const rect = trigger.getBoundingClientRect();
+  const popupWidth = Math.min(width, window.innerWidth - 32);
+  const left = Math.max(16, Math.min(rect.left, window.innerWidth - popupWidth - 16));
+  const below = rect.bottom + 8;
+  const top = below + height <= window.innerHeight - 16
+    ? below
+    : Math.max(16, rect.top - height - 8);
+  modal.style.setProperty('--picker-left', `${left}px`);
+  modal.style.setProperty('--picker-top', `${top}px`);
+  modal.style.setProperty('--picker-width', `${popupWidth}px`);
+}
+
+window.addEventListener('resize', () => {
+  if (!pairPickerModal.classList.contains('hidden')) positionPickerPopup(pairPickerModal, pairPickerTrigger, 390, 500);
+  if (!horizonPickerModal.classList.contains('hidden')) positionPickerPopup(horizonPickerModal, horizonPickerTrigger, 320, 340);
+});
 
 function closeHorizonPicker() {
   if (horizonPickerModal.classList.contains('hidden')) return;
