@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Boma",
+    "slug": "boma-mobile",
+    "scheme": "boma",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.tammyctech.boma"
+    },
+    "android": {
+      "package": "com.tammyctech.boma"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Boma uses your selected chart screenshot to prepare an analysis.",
+          "cameraPermission": "Boma can use your camera to capture a chart for analysis.",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}

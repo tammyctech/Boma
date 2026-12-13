@@ -17,6 +17,10 @@ Requirements: Python 3.10 or newer. An AI provider key is needed only for screen
 
 5. Open http://127.0.0.1:8000.
 
+## Mobile app
+
+The native iOS and Android Expo app is in `mobile/`. It uses the same Vercel API for screenshot analysis and live market data, with native screenshot picking, the chart desk, position sizing, and a device-local plan journal. See [mobile/README.md](mobile/README.md) for setup. Mobile plan tracking is paper-only and does not submit MT4/MT5 orders.
+
 The selected provider key stays on the server. Do not put it in app.js or another browser file. OpenRouter's free model availability and rate limits can change; use it for evaluation, and switch `BOMA_AI_PROVIDER` back to `openai` when ready. Free requests may be routed to third-party model providers, so avoid chart screenshots containing personal or account details. Live chart mode uses public Binance or BiQuote market data and does not need an AI key.
 
 ## Deploy to Vercel
