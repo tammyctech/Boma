@@ -14,16 +14,8 @@
   <link rel="stylesheet" href="boma.css" />
 </head>
 <body>
-  <section class="splash-screen" id="splash-screen" role="dialog" aria-modal="true" aria-label="Welcome to Boma">
-    <div class="welcome-card">
-      <header class="welcome-top"><a class="welcome-brand" href="#analysis" aria-label="Boma"><img src="boma-mark.svg" alt="" width="30" height="30"><b>boma<span>.</span></b></a><button class="welcome-skip" id="welcome-skip" type="button">Skip intro</button></header>
-      <div class="welcome-slides" id="welcome-slides" aria-live="polite">
-        <article class="welcome-slide active" data-slide="0"><div class="welcome-art chart-art" aria-hidden="true"><div class="art-label">BTC / USDT <span>1H</span></div><div class="art-chart"><i style="--x:8%;--top:64%;--height:21%"></i><i style="--x:20%;--top:53%;--height:29%"></i><i style="--x:32%;--top:58%;--height:35%"></i><i style="--x:44%;--top:36%;--height:42%"></i><i style="--x:56%;--top:44%;--height:34%"></i><i style="--x:68%;--top:27%;--height:45%"></i><i style="--x:80%;--top:33%;--height:31%"></i><i style="--x:92%;--top:15%;--height:53%"></i><span></span></div><div class="art-axis"><span>MARKET STRUCTURE</span><span>LIVE · 1H</span></div></div><span class="welcome-kicker">A CALMER WAY TO READ THE CHART</span><h1>A clearer read<br>before the trade.</h1><p>Bring a chart into focus. Boma helps organize what’s visible into a plan you can review.</p></article>
-        <article class="welcome-slide" data-slide="1"><div class="welcome-art method-art" aria-hidden="true"><span class="method-pill selected">↗ &nbsp; Price action</span><span class="method-pill">⌁ &nbsp; Scalping</span><span class="method-pill">▤ &nbsp; 1 hour</span><div class="method-rule"></div><small>YOUR CHART · YOUR APPROACH</small></div><span class="welcome-kicker">SET THE CONTEXT</span><h1>Choose how<br>you want to trade.</h1><p>Select a pair, timeframe, trading horizon, and analysis method before you start.</p></article>
-        <article class="welcome-slide" data-slide="2"><div class="welcome-art plan-art" aria-hidden="true"><div><span>ENTRY AREA</span><b>Review the zone</b></div><div><span>STOP LOSS</span><b>Know the invalidation</b></div><div><span>TAKE PROFIT</span><b>Plan possible targets</b></div><small>DECISIONS STAY IN YOUR HANDS</small></div><span class="welcome-kicker">A PLAN, WITH CONTEXT</span><h1>Understand the levels<br>and the risks.</h1><p>Review the directional read, entry area, stop, targets, and position sizing. No analysis can guarantee an outcome.</p></article>
-      </div>
-      <footer class="welcome-footer"><div class="welcome-dots" id="welcome-dots" aria-label="Intro slide"><button class="active" type="button" aria-label="Slide 1" data-go-slide="0"></button><button type="button" aria-label="Slide 2" data-go-slide="1"></button><button type="button" aria-label="Slide 3" data-go-slide="2"></button></div><span class="welcome-count" id="welcome-count">01 <i>/</i> 03</span><div class="welcome-actions"><button class="welcome-back" id="welcome-back" type="button" disabled>Back</button><button class="welcome-next" id="welcome-next" type="button">Next <span>→</span></button></div></footer>
-    </div>
+  <section class="splash-screen" id="splash-screen" role="status" aria-live="polite" aria-label="Loading Boma">
+    <div class="loading-lockup"><img src="boma-mark.svg" alt="" width="40" height="40"><b>boma<span>.</span></b><span class="loading-caption">Preparing your workspace</span><span class="loading-track" aria-hidden="true"><i></i></span></div>
   </section>
   <div class="app-shell">
     <main class="main-content" id="analysis">

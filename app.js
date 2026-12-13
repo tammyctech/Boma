@@ -10,41 +10,14 @@ const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
 const chartTimeframes = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
-const welcomeSlides = [...document.querySelectorAll('.welcome-slide')];
-let welcomeIndex = 0;
 
-function showWelcomeSlide(index) {
-  welcomeIndex = Math.max(0, Math.min(index, welcomeSlides.length - 1));
-  welcomeSlides.forEach((slide, slideIndex) => {
-    slide.classList.toggle('active', slideIndex === welcomeIndex);
-    slide.setAttribute('aria-hidden', slideIndex === welcomeIndex ? 'false' : 'true');
-  });
-  document.querySelectorAll('[data-go-slide]').forEach(dot => {
-    const active = Number(dot.dataset.goSlide) === welcomeIndex;
-    dot.classList.toggle('active', active);
-    dot.setAttribute('aria-current', active ? 'step' : 'false');
-  });
-  document.querySelector('#welcome-count').innerHTML = `${String(welcomeIndex + 1).padStart(2, '0')} <i>/</i> ${String(welcomeSlides.length).padStart(2, '0')}`;
-  document.querySelector('#welcome-back').disabled = welcomeIndex === 0;
-  const next = document.querySelector('#welcome-next');
-  next.innerHTML = welcomeIndex === welcomeSlides.length - 1 ? 'Start using Boma <span>→</span>' : 'Next <span>→</span>';
-}
-
-function closeWelcome() {
+function closeSplash() {
   splashScreen?.classList.add('is-leaving');
   splashScreen?.setAttribute('aria-hidden', 'true');
-  document.querySelector('#pair')?.focus({ preventScroll: true });
-  window.setTimeout(() => splashScreen?.remove(), 400);
+  window.setTimeout(() => splashScreen?.remove(), 280);
 }
 
-document.querySelector('#welcome-next').addEventListener('click', () => {
-  if (welcomeIndex === welcomeSlides.length - 1) closeWelcome();
-  else showWelcomeSlide(welcomeIndex + 1);
-});
-document.querySelector('#welcome-back').addEventListener('click', () => showWelcomeSlide(welcomeIndex - 1));
-document.querySelector('#welcome-skip').addEventListener('click', closeWelcome);
-document.querySelectorAll('[data-go-slide]').forEach(dot => dot.addEventListener('click', () => showWelcomeSlide(Number(dot.dataset.goSlide))));
-showWelcomeSlide(0);
+window.setTimeout(closeSplash, 650);
 const chartEntries = [];
 let nextChartId = 0;
 let toastTimer;
@@ -800,11 +773,6 @@ function closeRiskModal() {
 }
 document.querySelectorAll('[data-close-risk]').forEach(button => button.addEventListener('click', closeRiskModal));
 document.addEventListener('keydown', event => {
-  if (splashScreen && !splashScreen.classList.contains('is-leaving')) {
-    if (event.key === 'Escape') closeWelcome();
-    if (event.key === 'ArrowRight') showWelcomeSlide(welcomeIndex + 1);
-    if (event.key === 'ArrowLeft') showWelcomeSlide(welcomeIndex - 1);
-  }
   if (event.key === 'Escape' && !journalModal.classList.contains('hidden')) closeJournalModal();
   if (event.key === 'Escape' && !riskModal.classList.contains('hidden')) closeRiskModal();
   if (event.key === 'Escape' && !tradeModal.classList.contains('hidden')) closeTradeModal();
