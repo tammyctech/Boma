@@ -67,7 +67,7 @@ function renderAccount() {
   const select = document.querySelector('#trade-device');
   const platform = document.querySelector('#trade-platform').value;
   const choices = pairedDevices.filter(device => device.platform === platform);
-  select.innerHTML = choices.length ? choices.map(device => `<option value="${escapeHtml(device.id)}">${escapeHtml(device.label)} · ${device.platform}</option>`).join('') : '<option value="">Pair a terminal in your account first</option>';
+  select.innerHTML = choices.length ? choices.map(device => `<option value="${escapeHtml(device.id)}">${escapeHtml(device.label)} · ${device.platform} · ${escapeHtml(device.id.slice(-4).toUpperCase())}</option>`).join('') : '<option value="">Pair a terminal in your account first</option>';
 }
 
 async function loadPairedDevices() {
@@ -77,7 +77,7 @@ async function loadPairedDevices() {
   if (!response.ok) throw new Error(payload.error || 'Could not load paired terminals.');
   pairedDevices = payload.devices || [];
   document.querySelector('#paired-device-list').innerHTML = pairedDevices.length
-    ? pairedDevices.map(device => `<div class="paired-device"><b>${escapeHtml(device.label)}</b><span>${escapeHtml(device.platform)} · connected to this account</span><button type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke terminal</button></div>`).join('')
+    ? pairedDevices.map(device => `<div class="paired-device"><b>${escapeHtml(device.label)} · ${escapeHtml(device.id.slice(-4).toUpperCase())}</b><span>${escapeHtml(device.platform)} · connected to this account</span><button type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke terminal</button></div>`).join('')
     : '<p class="trade-status">No terminals paired yet.</p>';
   document.querySelectorAll('[data-revoke-device]').forEach(button => button.addEventListener('click', async () => {
     if (!window.confirm('Revoke this terminal? It will stop receiving tickets.')) return;

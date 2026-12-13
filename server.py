@@ -294,22 +294,35 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     entry_low = entry_high = stop = target_one = target_two = target_three = "Not shown"
     risk_reward = "Not shown"
     tradeable = False
+    def rounded_plan(entry_low_value: float, entry_high_value: float, stop_value: float, direction_sign: int):
+        """Build levels using displayed precision so the ticket validates the same prices."""
+        rounded_low, rounded_high, rounded_stop = map(lambda value: float(fmt(value).replace(",", "")), (entry_low_value, entry_high_value, stop_value))
+        entry_value = (rounded_low + rounded_high) / 2
+        risk_value = entry_value - rounded_stop if direction_sign > 0 else rounded_stop - entry_value
+        if risk_value <= 0:
+            return None
+        # A small buffer keeps TP1 at or above 1:2 after price formatting and midpoint rounding.
+        targets = [float(fmt(entry_value + direction_sign * risk_value * multiple).replace(",", "")) for multiple in (2.05, 2.5, 3)]
+        reward = (targets[0] - entry_value) * direction_sign
+        ratio = reward / risk_value
+        if ratio < 2:
+            return None
+        return fmt(rounded_low), fmt(rounded_high), fmt(rounded_stop), *(fmt(value) for value in targets), f"1:{ratio:.2f}"
+
     if direction == "bullish" and timeframe_supported and atr > 0 and not overextended:
         entry_low_value, entry_high_value = close - atr * 0.10, close + atr * 0.05
         stop_value = min(swing_low - atr * 0.15, entry_low_value - atr * 0.8)
-        risk = (entry_low_value + entry_high_value) / 2 - stop_value
-        if 0 < risk <= atr * 4:
-            entry_low, entry_high, stop = fmt(entry_low_value), fmt(entry_high_value), fmt(stop_value)
-            target_one, target_two, target_three = (fmt((entry_low_value + entry_high_value) / 2 + risk * multiple) for multiple in (2, 2.5, 3))
-            risk_reward, tradeable = "1:2.00", True
+        plan = rounded_plan(entry_low_value, entry_high_value, stop_value, 1)
+        if plan and 0 < (entry_low_value + entry_high_value) / 2 - stop_value <= atr * 4:
+            entry_low, entry_high, stop, target_one, target_two, target_three, risk_reward = plan
+            tradeable = True
     elif direction == "bearish" and timeframe_supported and atr > 0 and not overextended:
         entry_low_value, entry_high_value = close - atr * 0.05, close + atr * 0.10
         stop_value = max(swing_high + atr * 0.15, entry_high_value + atr * 0.8)
-        risk = stop_value - (entry_low_value + entry_high_value) / 2
-        if 0 < risk <= atr * 4:
-            entry_low, entry_high, stop = fmt(entry_low_value), fmt(entry_high_value), fmt(stop_value)
-            target_one, target_two, target_three = (fmt((entry_low_value + entry_high_value) / 2 - risk * multiple) for multiple in (2, 2.5, 3))
-            risk_reward, tradeable = "1:2.00", True
+        plan = rounded_plan(entry_low_value, entry_high_value, stop_value, -1)
+        if plan and 0 < stop_value - (entry_low_value + entry_high_value) / 2 <= atr * 4:
+            entry_low, entry_high, stop, target_one, target_two, target_three, risk_reward = plan
+            tradeable = True
 
     structure = "higher highs and higher lows" if higher_high and higher_low else "lower highs and lower lows" if lower_high and lower_low else "mixed swing structure"
     trend = f"EMA {fast_period} is above EMA {slow_period}" if ema_fast > ema_slow else f"EMA {fast_period} is below EMA {slow_period}"
