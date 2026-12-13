@@ -211,6 +211,7 @@
 .analysis-sheet-handle { display: none; }
 @media (max-width: 900px) {
   body.analysis-sheet-open { overflow: hidden; }
+  body:not(.analysis-sheet-open) #analysis-result { display: none !important; }
   body.analysis-sheet-open .analysis-sheet-backdrop { display: block; }
   body.analysis-sheet-open #analysis-result { position: fixed; z-index: 39; right: 0; bottom: 0; left: 0; width: min(100%, 760px); max-height: min(88dvh, 820px); margin: 0 auto; padding: 10px 16px calc(22px + env(safe-area-inset-bottom)); border: 1px solid var(--line); border-bottom: 0; border-radius: 17px 17px 0 0; background: var(--surface); box-shadow: 0 -12px 48px #18231b24; animation: analysis-sheet-enter .32s cubic-bezier(.2,.7,.2,1) both; }
   .analysis-sheet-handle { position: sticky; z-index: 1; top: -10px; display: flex; height: 29px; align-items: flex-start; justify-content: center; margin: -10px -16px 9px; padding-top: 9px; background: var(--surface); }
