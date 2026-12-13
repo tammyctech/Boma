@@ -47,6 +47,7 @@ let horizonPickerCloseTimer;
 let accountMode = 'login';
 let signedInUser = null;
 let pairedDevices = [];
+let marketAlertSettings = {enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false};
 
 const authToken = () => sessionStorage.getItem('boma.auth.token') || '';
 const accountHeaders = (extra = {}) => ({ ...extra, ...(authToken() ? { Authorization: `Bearer ${authToken()}` } : {}) });
@@ -64,6 +65,51 @@ function renderAccount() {
   const platform = document.querySelector('#trade-platform').value;
   const choices = pairedDevices.filter(device => device.platform === platform);
   select.innerHTML = choices.length ? choices.map(device => `<option value="${escapeHtml(device.id)}">${escapeHtml(device.label)} · ${device.platform} · ${escapeHtml(device.id.slice(-4).toUpperCase())}</option>`).join('') : '<option value="">Pair a terminal in your account first</option>';
+  renderMarketAlertSettings();
+}
+
+const alertTimeframes = {'Scalping':['1m','5m'],'Day trading':['5m','15m','30m','1H'],'Swing trading':['15m','30m','1H','4H'],'Position trading':['4H','1D']};
+function renderMarketAlertSettings() {
+  const options = document.querySelector('#alert-pair-options');
+  if (!options) return;
+  options.innerHTML = [...pairSelect.options].filter(option => option.value).map(option => `<label><input type="checkbox" value="${escapeHtml(option.value)}" ${marketAlertSettings.pairs.includes(option.value)?'checked':''}>${escapeHtml(option.value)}</label>`).join('');
+  const timeframe = document.querySelector('#alert-timeframe');
+  const style = document.querySelector('#alert-style');
+  style.value = marketAlertSettings.trading_style;
+  const availableFrames = alertTimeframes[style.value] || alertTimeframes['Day trading'];
+  [...timeframe.options].forEach(option => { option.disabled = !availableFrames.includes(option.value); });
+  timeframe.value = availableFrames.includes(marketAlertSettings.timeframe) ? marketAlertSettings.timeframe : availableFrames[0];
+  document.querySelector('#alert-push-state').textContent = marketAlertSettings.push_registered ? 'Push notifications are registered on a mobile device.' : 'Register a phone in the Boma mobile app before enabling alerts.';
+  document.querySelector('#alert-toggle').textContent = marketAlertSettings.enabled ? 'Pause alerts' : 'Enable alerts';
+  document.querySelector('#alert-status').textContent = marketAlertSettings.enabled ? 'Alerts are active for this account.' : 'Alerts are paused.';
+}
+
+async function loadMarketAlertSettings() {
+  if (!signedInUser) return;
+  try {
+    const response = await fetch('/api/alerts/settings', {headers:accountHeaders(),cache:'no-store'});
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Could not load alert settings.');
+    marketAlertSettings = payload;
+    renderMarketAlertSettings();
+  } catch (error) {
+    document.querySelector('#alert-status').textContent = error.message || 'Could not load alert settings.';
+  }
+}
+
+async function saveMarketAlertSettings(enabled) {
+  const pairs = [...document.querySelectorAll('#alert-pair-options input:checked')].map(input => input.value);
+  const settings = {enabled,pairs,timeframe:document.querySelector('#alert-timeframe').value,trading_style:document.querySelector('#alert-style').value};
+  const status = document.querySelector('#alert-status');
+  status.textContent = 'Saving alert settings…';
+  try {
+    const response = await fetch('/api/alerts/settings', {method:'POST',headers:accountHeaders({'Content-Type':'application/json'}),body:JSON.stringify(settings)});
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Could not save alert settings.');
+    marketAlertSettings = payload;
+    renderMarketAlertSettings();
+    status.textContent = enabled ? 'Alerts enabled. Boma will notify your registered mobile devices when a new setup qualifies.' : 'Alert settings saved.';
+  } catch (error) { status.textContent = error.message || 'Could not save alert settings.'; }
 }
 
 async function loadPairedDevices() {
@@ -85,6 +131,7 @@ async function loadPairedDevices() {
     } catch (error) { showToast(error.message || 'Could not revoke terminal.'); }
   }));
   renderAccount();
+  await loadMarketAlertSettings();
 }
 
 async function restoreAccount() {
@@ -782,6 +829,14 @@ document.querySelector('#account-form').addEventListener('submit', async event =
   } catch (error) { status.textContent = error.message || 'Could not sign in.'; }
   finally { submit.disabled = false; }
 });
+document.querySelector('#alert-style').addEventListener('change', event => {
+  const allowed = alertTimeframes[event.target.value] || alertTimeframes['Day trading'];
+  const timeframe = document.querySelector('#alert-timeframe');
+  [...timeframe.options].forEach(option => { option.disabled = !allowed.includes(option.value); });
+  if (!allowed.includes(timeframe.value)) timeframe.value = allowed[0];
+});
+document.querySelector('#alert-save').addEventListener('click', () => saveMarketAlertSettings(marketAlertSettings.enabled));
+document.querySelector('#alert-toggle').addEventListener('click', () => saveMarketAlertSettings(!marketAlertSettings.enabled));
 document.querySelector('#pair-terminal').addEventListener('click', async () => {
   const status = document.querySelector('#pair-status');
   try {

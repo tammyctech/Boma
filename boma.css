@@ -323,6 +323,14 @@ body.auth-required .app-shell { visibility: hidden; }
 .paired-device span { color: var(--muted); font: 11.76px var(--sans); }
 .paired-device button { justify-self: start; margin-top: 3px; padding: 4px 0; border: 0; background: transparent; color: #9a5148; font: 600 11.76px var(--sans); cursor: pointer; }
 .paired-device code { overflow-wrap: anywhere; color: var(--green); font-size: 11.76px; }
+.market-alert-settings { display: grid; gap: 10px; margin-top: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 5px; background: #fbfcfa; }
+.market-alert-settings > div:first-child b { color: var(--ink); font: 600 13.72px var(--sans); }
+.market-alert-settings > div:first-child p { margin: 5px 0 0; color: var(--muted); font-size: 11.76px; line-height: 1.5; }
+.alert-push-state { color: var(--muted); font-size: 10.78px; }
+.alert-pair-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 9px; }
+.alert-pair-options label { display: flex; min-width: 0; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 11.76px; }
+.alert-pair-options input { accent-color: var(--green); }
+.market-alert-settings .account-status { min-height: 0; }
 .connection-guide { margin-top: 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .connection-guide > summary, .connection-platform > summary { min-height: 40px; display: flex; align-items: center; justify-content: space-between; color: var(--green); font-size: 12.74px; font-weight: 600; cursor: pointer; list-style: none; }
 .connection-guide summary::-webkit-details-marker, .connection-platform summary::-webkit-details-marker { display: none; }

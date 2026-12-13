@@ -19,6 +19,7 @@ import traceback
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -76,6 +77,33 @@ def redis_command(*parts):
     if not isinstance(payload, dict) or payload.get("error"):
         raise RuntimeError("Trade-ticket storage rejected the request.")
     return payload.get("result")
+
+
+def send_expo_push(tokens: list[str], title: str, body: str, data: dict) -> bool:
+    if not tokens:
+        return False
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    access_token = os.environ.get("EXPO_ACCESS_TOKEN", "").strip()
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+    try:
+        for offset in range(0, len(tokens), 100):
+            messages = [{
+                "to": token, "title": title, "body": body, "data": data,
+                "sound": "default", "priority": "high", "channelId": "market-alerts",
+            } for token in tokens[offset:offset + 100]]
+            request = urllib.request.Request(
+                "https://exp.host/--/api/v2/push/send",
+                data=json.dumps(messages).encode("utf-8"), headers=headers, method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=10) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            tickets = result.get("data", []) if isinstance(result, dict) else []
+            if not tickets or not any(ticket.get("status") == "ok" for ticket in tickets):
+                return False
+        return True
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        return False
 
 
 def ai_provider_config():
@@ -722,6 +750,183 @@ class BomaHandler(BaseHTTPRequestHandler):
             self.send_json(401, {"error": "Sign in to your Boma account to continue."})
         return user
 
+    @staticmethod
+    def alert_settings_key(user_id: str) -> str:
+        return f"boma:alerts:settings:{user_id}"
+
+    def do_alert_settings(self):
+        user = self.require_user()
+        if not user:
+            return
+        try:
+            raw = self.redis_text(redis_command("GET", self.alert_settings_key(user["id"])))
+            settings = json.loads(raw) if raw else {"enabled": False, "pairs": ["BTC/USDT"], "timeframe": "1H", "trading_style": "Day trading", "push_tokens": []}
+            settings["push_registered"] = bool(settings.get("push_tokens"))
+            settings.pop("push_tokens", None)
+            self.send_json(200, settings)
+        except (json.JSONDecodeError, RuntimeError):
+            self.send_json(503, {"error": "Could not load market-alert settings."})
+
+    def do_alert_settings_save(self):
+        user = self.require_user()
+        if not user:
+            return
+        try:
+            payload = self.read_json_body()
+            pairs = payload.get("pairs", [])
+            if not isinstance(pairs, list) or len(pairs) > len(LIVE_SYMBOLS):
+                raise ValueError("Choose up to six markets for alerts.")
+            pairs = list(dict.fromkeys(self.choice(value, tuple(LIVE_SYMBOLS), "alert market") for value in pairs))
+            timeframe = self.choice(payload.get("timeframe", ""), tuple(LIVE_INTERVALS), "alert timeframe")
+            trading_style = self.choice(payload.get("trading_style", ""), ("Scalping", "Day trading", "Swing trading", "Position trading"), "trade horizon")
+            enabled = payload.get("enabled") is True
+            allowed_frames = {
+                "Scalping": ("1m", "5m"), "Day trading": ("5m", "15m", "30m", "1H"),
+                "Swing trading": ("15m", "30m", "1H", "4H"), "Position trading": ("4H", "1D"),
+            }
+            if timeframe not in allowed_frames[trading_style]:
+                raise ValueError(f"{trading_style} alerts support {', '.join(allowed_frames[trading_style])} timeframes.")
+            key = self.alert_settings_key(user["id"])
+            previous_raw = self.redis_text(redis_command("GET", key))
+            previous = json.loads(previous_raw) if previous_raw else {}
+            tokens = previous.get("push_tokens", [])
+            if enabled and (not pairs or not tokens):
+                raise ValueError("Enable push notifications on this device before turning on market alerts.")
+            settings = {"enabled": enabled, "pairs": pairs, "timeframe": timeframe, "trading_style": trading_style, "push_tokens": tokens}
+            redis_command("SET", key, json.dumps(settings, separators=(",", ":")))
+            if enabled:
+                redis_command("SADD", "boma:alerts:active_users", user["id"])
+            else:
+                redis_command("SREM", "boma:alerts:active_users", user["id"])
+            settings["push_registered"] = bool(tokens)
+            settings.pop("push_tokens", None)
+            self.send_json(200, settings)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(400, {"error": "Send valid alert settings."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+
+    def do_alert_push_token(self):
+        user = self.require_user()
+        if not user:
+            return
+        try:
+            payload = self.read_json_body()
+            token = str(payload.get("token", "")).strip()
+            if not re.fullmatch(r"(?:Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]", token):
+                raise ValueError("The device returned an invalid Expo push token.")
+            key = self.alert_settings_key(user["id"])
+            raw = self.redis_text(redis_command("GET", key))
+            settings = json.loads(raw) if raw else {"enabled": False, "pairs": ["BTC/USDT"], "timeframe": "1H", "trading_style": "Day trading", "push_tokens": []}
+            tokens = settings.get("push_tokens", [])
+            if token not in tokens:
+                tokens.append(token)
+            settings["push_tokens"] = tokens[-5:]
+            redis_command("SET", key, json.dumps(settings, separators=(",", ":")))
+            self.send_json(200, {"registered": True})
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(400, {"error": "Send a valid push token."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+
+    def do_alert_scan(self):
+        secret = os.environ.get("BOMA_CRON_SECRET", "").strip()
+        provided = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        if not secret or not hmac.compare_digest(provided, secret):
+            self.send_json(401, {"error": "Unauthorized scheduler request."})
+            return
+        locked = False
+        try:
+            if redis_command("SET", "boma:alerts:scan_lock", str(int(time.time())), "NX", "EX", 120) != "OK":
+                self.send_json(200, {"ok": True, "skipped": "scan already running"})
+                return
+            locked = True
+            user_ids = redis_command("SMEMBERS", "boma:alerts:active_users") or []
+            if not user_ids:
+                self.send_json(200, {"ok": True, "users": 0, "alerts": 0})
+                return
+            raw_configs = redis_command("MGET", *(self.alert_settings_key(user_id) for user_id in user_ids)) or []
+            configs = []
+            work = set()
+            for user_id, raw in zip(user_ids, raw_configs):
+                if not raw:
+                    continue
+                config = json.loads(self.redis_text(raw))
+                if not config.get("enabled") or not config.get("push_tokens"):
+                    continue
+                config["user_id"] = user_id
+                configs.append(config)
+                work.update((pair, config["timeframe"], config["trading_style"]) for pair in config.get("pairs", []))
+
+            def analyze_job(item):
+                pair, timeframe, style = item
+                candles, source = fetch_live_candles(pair, timeframe)
+                account = {"balance": 10000, "currency": "USD", "risk_percent": 1, "stop_distance": 1, "pip_value": 1}
+                return item, analyze_live_candles(candles, pair, timeframe, style, account, source)
+
+            results = {}
+            with ThreadPoolExecutor(max_workers=6) as executor:
+                futures = [executor.submit(analyze_job, item) for item in work]
+                for future in as_completed(futures):
+                    try:
+                        item, result = future.result()
+                        results[item] = result
+                    except Exception as error:
+                        print("Boma alert market scan skipped:", str(error), file=sys.stderr)
+
+            candidates = []
+            for config in configs:
+                user_id = config["user_id"]
+                for pair in config.get("pairs", []):
+                    item = (pair, config["timeframe"], config["trading_style"])
+                    result = results.get(item)
+                    if not result or not result.get("tradeable_setup"):
+                        continue
+                    direction = "BUY" if result.get("direction") == "bullish" else "SELL" if result.get("direction") == "bearish" else "WAIT"
+                    if direction == "WAIT":
+                        continue
+                    state_key = "boma:alerts:last:" + hashlib.sha256(f"{user_id}:{pair}:{config['timeframe']}:{config['trading_style']}".encode()).hexdigest()
+                    entry = result.get("entry_low", "—") if result.get("entry_low") == result.get("entry_high") else f"{result.get('entry_low', '—')}–{result.get('entry_high', '—')}"
+                    group_key = (pair, config["timeframe"], config["trading_style"], direction, entry, result.get("stop_loss", "—"), result.get("take_profit_1", "—"))
+                    candidates.append((state_key, direction, group_key, config.get("push_tokens", [])))
+
+            state_values = redis_command("MGET", *(row[0] for row in candidates)) if candidates else []
+            grouped = {}
+            for (state_key, direction, group_key, tokens), state_value in zip(candidates, state_values or []):
+                if self.redis_text(state_value) == direction:
+                    continue
+                group = grouped.setdefault(group_key, {"tokens": set(), "state_keys": []})
+                group["tokens"].update(tokens)
+                group["state_keys"].append(state_key)
+
+            sent = 0
+            for (pair, timeframe, style, direction, entry, stop, target), group in grouped.items():
+                title = f"{direction} setup · {pair}"
+                body = f"{timeframe} {style} · Entry {entry} · Stop {stop} · TP1 {target}. Review confirmation in Boma before entry."
+                data = {"pair": pair, "timeframe": timeframe, "trading_style": style, "direction": direction, "entry": entry, "stop_loss": stop, "take_profit_1": target}
+                if send_expo_push(list(group["tokens"]), title, body, data):
+                    for state_key in group["state_keys"]:
+                        redis_command("SET", state_key, direction, "EX", 21600)
+                    sent += len(group["state_keys"])
+            self.send_json(200, {"ok": True, "users": len(configs), "markets": len(work), "alerts": sent})
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(500, {"error": "Alert scan storage contained invalid data."})
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self.send_json(500, {"error": "Market alert scan failed."})
+        finally:
+            if locked:
+                try:
+                    redis_command("DEL", "boma:alerts:scan_lock")
+                except RuntimeError:
+                    pass
+
     def do_auth(self, action):
         try:
             payload = self.read_json_body()
@@ -807,6 +1012,12 @@ class BomaHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.api_path()
+        if path == "/api/cron/scan-alerts":
+            self.do_alert_scan()
+            return
+        if path == "/api/alerts/settings":
+            self.do_alert_settings()
+            return
         if path == "/api/health":
             config = ai_provider_config()
             configured = bool(config["key"]) and config["key"] != "replace_me" and bool(config["url"])
@@ -889,6 +1100,12 @@ class BomaHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/trading/pairings":
             self.do_pairing()
+            return
+        if path == "/api/alerts/settings":
+            self.do_alert_settings_save()
+            return
+        if path == "/api/alerts/push-token":
+            self.do_alert_push_token()
             return
         if path == "/api/trading/revoke_device":
             user = self.require_user()

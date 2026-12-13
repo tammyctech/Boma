@@ -1,4 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+import * as Device from 'expo-device';
+import * as Notifications from 'expo-notifications';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -19,6 +22,9 @@ const PAIRS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'BTC/USD', 'BTC/USDT'
 const LIVE_TIMES = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 const HORIZONS = ['Scalping', 'Day trading', 'Swing trading', 'Position trading'];
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'NGN'];
+const ALERT_FRAMES: Record<string,string[]> = {'Scalping':['1m','5m'],'Day trading':['5m','15m','30m','1H'],'Swing trading':['15m','30m','1H','4H'],'Position trading':['4H','1D']};
+
+Notifications.setNotificationHandler({handleNotification: async () => ({shouldShowBanner:true, shouldShowList:true, shouldPlaySound:true, shouldSetBadge:false})});
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number; closed?: boolean };
 type Analysis = {
@@ -78,6 +84,9 @@ export default function App() {
   const [accountMode, setAccountMode] = useState<'login'|'register'>('login');
   const [accountMessage, setAccountMessage] = useState('Sign in or create an account to pair your MetaTrader terminal.');
   const [pairedDevices, setPairedDevices] = useState<Array<{id:string;platform:'MT4'|'MT5';label:string}>>([]);
+  const [alertSettings, setAlertSettings] = useState({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading'});
+  const [alertBusy, setAlertBusy] = useState(false);
+  const [alertMessage, setAlertMessage] = useState('Choose markets and enable notifications to receive signal alerts.');
   const [newDeviceToken, setNewDeviceToken] = useState('');
   const [ticketDeviceId, setTicketDeviceId] = useState('');
   const [ticketConfirmed, setTicketConfirmed] = useState(false);
@@ -250,6 +259,47 @@ export default function App() {
       setAccountToken(payload.token); setAccountUser(payload.user); setAccountMessage(`Signed in as ${payload.user.email}.`); setPairedDevices(deviceData.devices || []);
     } catch (error) { setAccountMessage(error instanceof Error ? error.message : 'Account request failed.'); }
   }
+  useEffect(() => {
+    if (!apiBase || !accountToken) return;
+    fetch(`${apiBase}/api/alerts/settings`, {headers:{Authorization:`Bearer ${accountToken}`}})
+      .then(async response => { const data=await response.json(); if (!response.ok) throw new Error(data.error || 'Could not load alert settings.'); setAlertSettings(data); })
+      .catch(error => setAlertMessage(error instanceof Error ? error.message : 'Could not load alert settings.'));
+  }, [apiBase, accountToken]);
+  useEffect(() => {
+    const response = Notifications.addNotificationResponseReceivedListener((event: Notifications.NotificationResponse) => {
+      const data = event.notification.request.content.data as {pair?:string;timeframe?:string;trading_style?:string};
+      if (data.pair && PAIRS.includes(data.pair)) setPair(data.pair);
+      if (data.timeframe && LIVE_TIMES.includes(data.timeframe)) setTimeframe(data.timeframe);
+      if (data.trading_style && HORIZONS.includes(data.trading_style)) setHorizon(data.trading_style);
+      setTab('Analysis'); setAnalysisSheetOpen(false); setTradeTicketOpen(false);
+    });
+    return () => response.remove();
+  }, []);
+  async function registerPushDevice() {
+    if (!Device.isDevice) throw new Error('Push alerts require a physical phone.');
+    let permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== 'granted') permission = await Notifications.requestPermissionsAsync();
+    if (permission.status !== 'granted') throw new Error('Allow Boma notifications in your phone settings to receive alerts.');
+    if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('market-alerts', {name:'Market alerts', importance:Notifications.AndroidImportance.HIGH, vibrationPattern:[0,250,250,250], lightColor:'#405D43'});
+    const projectId = Constants.easConfig?.projectId || Constants.expoConfig?.extra?.eas?.projectId;
+    if (!projectId || projectId === 'REPLACE_WITH_EAS_PROJECT_ID') throw new Error('Link the Boma app to an EAS project and install a development build before enabling push alerts.');
+    const token = (await Notifications.getExpoPushTokenAsync({projectId})).data;
+    const response = await fetch(`${apiBase}/api/alerts/push-token`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({token})});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not register this phone for alerts.');
+  }
+  async function saveMarketAlerts(enabled: boolean) {
+    if (!apiBase || !accountToken || alertBusy) return;
+    setAlertBusy(true); setAlertMessage(enabled?'Requesting push permission…':'Turning off market alerts…');
+    try {
+      if (enabled) await registerPushDevice();
+      const response = await fetch(`${apiBase}/api/alerts/settings`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({...alertSettings,enabled})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save market alerts.');
+      setAlertSettings(data); setAlertMessage(enabled?'Alerts are on. Boma checks these markets every three minutes and alerts on a new qualifying setup.':'Market alerts are off.');
+    } catch (error) { setAlertMessage(error instanceof Error ? error.message : 'Could not update market alerts.'); }
+    finally { setAlertBusy(false); }
+  }
   async function pairTerminal() {
     if (!apiBase || !accountToken) return;
     try {
@@ -405,6 +455,12 @@ export default function App() {
           <Text style={s.eyebrowText}>BOMA  /  YOUR WORKSPACE</Text><Text style={s.pageTitle}>{accountUser?'Your account':'Sign in'}</Text><Text style={s.heroSub}>Manage your account and paired MetaTrader terminals.</Text>
           <Card style={s.sectionCard}><Label>ACCOUNT ACCESS</Label><Text style={[s.smallNote,{marginTop:8,marginBottom:12}]}>{accountMessage}</Text>
             <><Text style={s.accountEmailText}>{accountUser.email}</Text><Label style={{marginTop:18}}>PAIR A TERMINAL</Label><ChoiceRow values={['MT5','MT4']} value={ticketPlatform} onChange={value=>setTicketPlatform(value as 'MT4'|'MT5')} compact/><Button onPress={pairTerminal} style={{marginTop:12}}>Pair {ticketPlatform}</Button>{newDeviceToken!==''&&<><Text style={[s.smallNote,{marginTop:12}]}>Copy this token into the matching MetaTrader EA DeviceToken input. It is shown once.</Text><Text selectable style={s.deviceTokenText}>{newDeviceToken}</Text></>}{pairedDevices.map(device=><View key={device.id} style={s.pairedDeviceRow}><Text style={s.ticketTerminalValue}>{device.label} · {device.platform}</Text><Pressable onPress={()=>Alert.alert('Revoke terminal?', 'It will stop receiving your tickets.', [{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:()=>revokeTerminal(device.id).catch(error=>setAccountMessage(error.message))}])}><Text style={s.revokeText}>Revoke</Text></Pressable></View>)}<Pressable onPress={()=>{setAccountToken('');setAccountUser(null);setPairedDevices([]);setNewDeviceToken('');setAccountMessage('Sign in or create an account to continue.');}} style={s.checkButton}><Text style={s.checkButtonText}>Sign out</Text></Pressable></>
+          </Card>
+          <Card style={s.sectionCard}><Label>MARKET ALERTS</Label><Text style={[s.smallNote,{marginTop:8}]}>Boma checks your selected markets every three minutes. Push alerts are sent only when a new rule-based BUY or SELL setup qualifies.</Text>
+            <Label style={{marginTop:18}}>MARKETS · SELECT UP TO SIX</Label><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8}}>{PAIRS.map(market=>{const selected=alertSettings.pairs.includes(market);return <Pressable key={market} onPress={()=>setAlertSettings(current=>({...current,pairs:selected?current.pairs.filter(value=>value!==market):[...current.pairs,market]}))} accessibilityRole="checkbox" accessibilityState={{checked:selected}} style={[s.choice,selected&&s.choiceSelected]}><Text style={[s.choiceText,selected&&s.choiceTextSelected]}>{market}</Text></Pressable>;})}</View>
+            <Label style={{marginTop:18}}>TIMEFRAME</Label><ChoiceRow values={ALERT_FRAMES[alertSettings.trading_style]||ALERT_FRAMES['Day trading']} value={alertSettings.timeframe} onChange={value=>setAlertSettings(current=>({...current,timeframe:value}))}/>
+            <Label style={{marginTop:16}}>TRADING STYLE</Label><ChoiceRow values={HORIZONS} value={alertSettings.trading_style} onChange={value=>setAlertSettings(current=>({...current,trading_style:value,timeframe:(ALERT_FRAMES[value]||[]).includes(current.timeframe)?current.timeframe:ALERT_FRAMES[value][0]}))}/>
+            <Text style={[s.smallNote,{marginTop:10}]} accessibilityLiveRegion="polite">{alertMessage}</Text><Button disabled={alertBusy} onPress={()=>saveMarketAlerts(true)} style={{marginTop:12}}>{alertBusy?'Updating alerts…':alertSettings.enabled?'Save alert settings':'Enable push alerts'}</Button>{alertSettings.enabled&&<Pressable disabled={alertBusy} onPress={()=>saveMarketAlerts(false)} style={s.checkButton}><Text style={s.checkButtonText}>Turn off alerts</Text></Pressable>}
           </Card>
           <Pressable onPress={()=>setConnectionGuideOpen(true)} style={s.accountGuideLink}><Text style={s.detailsToggleText}>How to connect MT4 or MT5</Text><Text style={s.detailsChevron}>↗</Text></Pressable>
         </>}

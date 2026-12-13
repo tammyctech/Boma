@@ -17,7 +17,7 @@ Requirements: Python 3.10 or newer. Live analysis does not require an AI provide
 
 ## Mobile app
 
-The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for live market data, position sizing, a device-local plan journal, and confirmed MT4/MT5 ticket queueing through the desktop bridge. See [mobile/README.md](mobile/README.md) for setup. Start with a demo account; the matching desktop terminal and Boma Bridge EA must be online to receive a ticket.
+The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for live market data, position sizing, a device-local plan journal, confirmed MT4/MT5 ticket queueing through the desktop bridge, and scheduled market alerts. See [mobile/README.md](mobile/README.md) for app setup and [ALERTS_SETUP.md](ALERTS_SETUP.md) to configure the three-minute scheduler and push credentials. Remote alerts require an EAS-installed mobile build; Expo Go is not supported.
 
 ## Deploy to Vercel
 
@@ -33,6 +33,7 @@ The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for 
 - Pair, timeframe, and trade horizon selection (scalping, day, swing, or position).
 - Position sizing from balance, risk, stop distance, currency, and user-supplied pip value per standard lot; risk is capped at 1% per trade.
 - On-device trade journal for saving plans and tracking outcomes.
+- Opt-in server-side market scans every three minutes with Expo mobile push alerts for new qualifying BUY/SELL setups. Alerts are deduplicated, include entry/stop/target levels, and never submit orders.
 - Optional authenticated Exness MT4/MT5 execution bridge with user-confirmed tickets and platform-specific desktop EAs.
 - `/api/market/candles` and `/api/analyze/live` power the apps. The server retains `/api/analyze` for existing clients that submit chart images.
 
