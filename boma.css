@@ -145,6 +145,12 @@
   .trade-ticket-levels label:last-child { grid-column: auto; grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
+  .journal-modal:not(.trade-modal) { align-items: flex-end; padding: 0; }
+  .journal-modal:not(.trade-modal) .journal-dialog { width: min(100%, 760px); max-height: min(92dvh, 880px); border-bottom: 0; border-radius: 16px 16px 0 0; animation: utility-sheet-enter .26s cubic-bezier(.2,.7,.2,1) both; }
+  .journal-modal.account-modal .account-dialog { width: 100%; max-height: 94dvh; }
+  @keyframes utility-sheet-enter { from { opacity: .75; transform: translateY(38px); } to { opacity: 1; transform: translateY(0); } }
+}
+@media (max-width: 600px) {
   .levels-grid { grid-template-columns: 1fr; }
   .level { min-height: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 9px 4px; }
   .level + .level { border-top: 1px solid var(--line); border-left: 0; }
