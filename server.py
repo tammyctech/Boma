@@ -217,6 +217,12 @@ def fetch_live_candles(instrument: str, timeframe: str, limit: int = 120) -> tup
 
 
 def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, trading_style: str, account: dict, source: str) -> dict:
+    # Do not let a candle that is still forming decide the direction.
+    closed_candles = [candle for candle in candles if candle.get("closed") is not False]
+    if len(closed_candles) >= 50:
+        candles = closed_candles
+    elif len(candles) > 50:
+        candles = candles[:-1]
     closes = [candle["close"] for candle in candles]
 
     def ema(values: list[float], period: int) -> float:
@@ -226,31 +232,50 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
             current = value * smoothing + current * (1 - smoothing)
         return current
 
-    ema20, ema50 = ema(closes[-100:], 20), ema(closes[-100:], 50)
-    changes = [closes[index] - closes[index - 1] for index in range(len(closes) - 14, len(closes))]
-    average_gain = sum(max(change, 0) for change in changes) / 14
-    average_loss = sum(max(-change, 0) for change in changes) / 14
+    # Each horizon has its own trend, structure, and momentum window.
+    if trading_style == "Scalping":
+        fast_period, slow_period, rsi_period, structure_window, momentum_bars = 9, 21, 7, 5, 3
+        supported_timeframes = ("1m", "5m")
+    elif trading_style == "Swing trading":
+        fast_period, slow_period, rsi_period, structure_window, momentum_bars = 20, 50, 14, 12, 8
+        supported_timeframes = ("15m", "30m", "1H", "4H")
+    elif trading_style == "Position trading":
+        fast_period, slow_period, rsi_period, structure_window, momentum_bars = 50, 100, 14, 16, 10
+        supported_timeframes = ("4H", "1D")
+    else:
+        fast_period, slow_period, rsi_period, structure_window, momentum_bars = 20, 50, 14, 8, 5
+        supported_timeframes = ("5m", "15m", "30m", "1H")
+
+    ema_values = closes[-max(slow_period * 2, 100):]
+    ema_fast, ema_slow = ema(ema_values, fast_period), ema(ema_values, slow_period)
+    slope_bars = max(3, min(8, momentum_bars))
+    prior_fast = ema(ema_values[:-slope_bars], fast_period)
+    fast_rising, fast_falling = ema_fast > prior_fast, ema_fast < prior_fast
+    changes = [closes[index] - closes[index - 1] for index in range(len(closes) - rsi_period, len(closes))]
+    average_gain = sum(max(change, 0) for change in changes) / rsi_period
+    average_loss = sum(max(-change, 0) for change in changes) / rsi_period
     rsi = 100 if average_loss == 0 else 100 - (100 / (1 + average_gain / average_loss))
     true_ranges = []
-    for index in range(len(candles) - 14, len(candles)):
+    for index in range(len(candles) - rsi_period, len(candles)):
         candle = candles[index]
         previous_close = candles[index - 1]["close"]
         true_ranges.append(max(candle["high"] - candle["low"], abs(candle["high"] - previous_close), abs(candle["low"] - previous_close)))
     atr = sum(true_ranges) / len(true_ranges)
     close = closes[-1]
-    recent, prior = candles[-8:], candles[-16:-8]
+    recent, prior = candles[-structure_window:], candles[-structure_window * 2:-structure_window]
     higher_high = max(item["high"] for item in recent) > max(item["high"] for item in prior)
     higher_low = min(item["low"] for item in recent) > min(item["low"] for item in prior)
     lower_high = max(item["high"] for item in recent) < max(item["high"] for item in prior)
     lower_low = min(item["low"] for item in recent) < min(item["low"] for item in prior)
-    score = 0
-    score += 2 if close > ema20 and ema20 > ema50 else -2 if close < ema20 and ema20 < ema50 else 0
-    score += 1 if rsi >= 55 else -1 if rsi <= 45 else 0
-    score += 1 if higher_high and higher_low else -1 if lower_high and lower_low else 0
-    direction = "bullish" if score >= 2 else "bearish" if score <= -2 else "neutral"
+    momentum_up = closes[-1] > closes[-1 - momentum_bars]
+    momentum_down = closes[-1] < closes[-1 - momentum_bars]
+    bullish_alignment = close > ema_fast > ema_slow and fast_rising and momentum_up and rsi >= 50 and higher_high and higher_low
+    bearish_alignment = close < ema_fast < ema_slow and fast_falling and momentum_down and rsi <= 50 and lower_high and lower_low
+    direction = "bullish" if bullish_alignment else "bearish" if bearish_alignment else "neutral"
     swing_high = max(item["high"] for item in candles[-12:])
     swing_low = min(item["low"] for item in candles[-12:])
-    overextended = atr > 0 and abs(close - ema20) > 2 * atr
+    overextended = atr > 0 and abs(close - ema_fast) > 2 * atr
+    timeframe_supported = timeframe in supported_timeframes
 
     digits = 3 if instrument == "USD/JPY" else 5 if instrument in ("EUR/USD", "GBP/USD") else 2
     def fmt(value: float) -> str:
@@ -259,7 +284,7 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     entry_low = entry_high = stop = target_one = target_two = target_three = "Not shown"
     risk_reward = "Not shown"
     tradeable = False
-    if direction == "bullish" and atr > 0 and not overextended:
+    if direction == "bullish" and timeframe_supported and atr > 0 and not overextended:
         entry_low_value, entry_high_value = close - atr * 0.10, close + atr * 0.05
         stop_value = min(swing_low - atr * 0.15, entry_low_value - atr * 0.8)
         risk = (entry_low_value + entry_high_value) / 2 - stop_value
@@ -267,7 +292,7 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
             entry_low, entry_high, stop = fmt(entry_low_value), fmt(entry_high_value), fmt(stop_value)
             target_one, target_two, target_three = (fmt((entry_low_value + entry_high_value) / 2 + risk * multiple) for multiple in (2, 2.5, 3))
             risk_reward, tradeable = "1:2.00", True
-    elif direction == "bearish" and atr > 0 and not overextended:
+    elif direction == "bearish" and timeframe_supported and atr > 0 and not overextended:
         entry_low_value, entry_high_value = close - atr * 0.05, close + atr * 0.10
         stop_value = max(swing_high + atr * 0.15, entry_high_value + atr * 0.8)
         risk = stop_value - (entry_low_value + entry_high_value) / 2
@@ -275,37 +300,40 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
             entry_low, entry_high, stop = fmt(entry_low_value), fmt(entry_high_value), fmt(stop_value)
             target_one, target_two, target_three = (fmt((entry_low_value + entry_high_value) / 2 - risk * multiple) for multiple in (2, 2.5, 3))
             risk_reward, tradeable = "1:2.00", True
+
     structure = "higher highs and higher lows" if higher_high and higher_low else "lower highs and lower lows" if lower_high and lower_low else "mixed swing structure"
-    trend = "EMA 20 is above EMA 50" if ema20 > ema50 else "EMA 20 is below EMA 50"
-    direction_word = "bullish" if direction == "bullish" else "bearish" if direction == "bearish" else "neutral"
-    confidence = min(90, 48 + abs(score) * 12)
-    if direction == "neutral":
-        reason = "Live indicators and swing structure do not agree on a direction; wait for clearer alignment."
+    trend = f"EMA {fast_period} is above EMA {slow_period}" if ema_fast > ema_slow else f"EMA {fast_period} is below EMA {slow_period}"
+    direction_word = direction if direction != "neutral" else "neutral"
+    if not timeframe_supported:
+        reason = f"{trading_style} is configured for {', '.join(supported_timeframes)} candles. The selected {timeframe} timeframe does not fit this horizon."
+    elif direction == "neutral":
+        reason = "Price, trend, momentum, and swing structure do not agree. Wait for alignment before considering a direction."
     elif overextended:
-        reason = f"{direction_word.capitalize()} bias found, but price is extended more than 2 ATR from EMA 20. Wait for a pullback before considering entry."
+        reason = f"{direction_word.capitalize()} bias found, but price is over 2 ATR from EMA {fast_period}. Wait for a pullback."
     elif not tradeable:
-        reason = f"{direction_word.capitalize()} bias found, but a valid stop and target could not be formed from recent candle structure. No trade plan yet."
+        reason = "A valid stop and target could not be formed from recent candle structure. No trade plan yet."
     else:
-        reason = f"Conditional rule-based plan from {source} candles. Confirm price and execution costs on your platform; this is educational information, not a profit guarantee."
-    entry_center = close
-    confirmation = f"Wait for a {timeframe} candle to confirm the {direction_word} continuation near {fmt(entry_center)}." if direction != "neutral" else "Wait for price and trend structure to align before considering a direction."
+        reason = f"Conditional {direction_word} setup from completed {source} candles. Verify current broker prices and execution costs."
+    confirmation = f"Wait for a {timeframe} candle close to confirm {direction_word} continuation near {fmt(close)}." if tradeable else "Wait for price, trend, momentum, and swing structure to align on a supported timeframe."
+    confidence = 72 if direction != "neutral" else min(58, 35 + int(abs(rsi - 50)))
     return {
         "chart_readable": True, "instrument_seen": f"{instrument} · {source}",
         "instrument_match": "match", "timeframes_seen": [timeframe],
         "timeframe_match": "match", "timeframe_alignment": "single timeframe",
-        "direction": direction, "setup": f"Live {timeframe} read: {trend}; RSI (14) is {rsi:.1f}; structure is {structure}.",
+        "direction": direction,
+        "setup": f"Live {timeframe} {trading_style.lower()} read: {trend}; RSI ({rsi_period}) is {rsi:.1f}; structure is {structure}; recent momentum is {'up' if momentum_up else 'down' if momentum_down else 'flat'}.",
         "confidence": confidence, "entry_low": entry_low, "entry_high": entry_high,
         "stop_loss": stop, "take_profit_1": target_one, "take_profit_2": target_two, "take_profit_3": target_three,
         "risk_reward": risk_reward,
-        "observations": [f"{instrument}: {fmt(close)}", f"EMA 20 / 50: {fmt(ema20)} / {fmt(ema50)}", f"RSI (14): {rsi:.1f} · ATR (14): {fmt(atr)} · {structure}"],
+        "observations": [f"{instrument}: {fmt(close)}", f"EMA {fast_period} / {slow_period}: {fmt(ema_fast)} / {fmt(ema_slow)}", f"RSI ({rsi_period}): {rsi:.1f} · ATR ({rsi_period}): {fmt(atr)} · {structure}"],
         "confirmation": confirmation,
         "invalidation": f"The setup is invalid if price crosses {stop}." if tradeable else "The setup is invalidated if the live trend structure breaks.",
         "caution": f"Rule-based technical read from {source}; quotes may differ from your broker and this is not a profit guarantee. Confirm price and execution costs on your platform.",
-        "directional_setup": direction != "neutral", "tradeable_setup": tradeable,
+        "directional_setup": direction != "neutral" and timeframe_supported, "tradeable_setup": tradeable,
         "tradeability_reason": reason, "missing_levels": [] if tradeable else ["entry, stop loss, and targets"],
         "risk_level": "High" if atr / close > 0.04 else "Medium" if atr / close > 0.015 else "Low",
         "market_structure": f"{trend}; {structure}",
-        "confidence_basis": "Rule alignment across EMA trend, RSI, and recent swing structure; this is not a statistically validated probability.",
+        "confidence_basis": "Trend direction, trend slope, momentum, RSI, and swing structure align; this is not a statistically validated probability.",
         "final_instruction": "Wait for the stated candle confirmation; do not enter immediately." if tradeable else "NO TRADE. WAIT FOR BETTER CONFIRMATION.",
         "instrument_selected": instrument, "timeframes": [timeframe], "timeframe": timeframe,
         "trading_style": trading_style, "analysis_method": "Live trend and price-action rules",

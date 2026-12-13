@@ -292,6 +292,17 @@ document.querySelector('#horizon-option-list').addEventListener('click', event =
   if (!option) return;
   const select = document.querySelector('#trading-style');
   select.value = option.dataset.horizonValue;
+  const timeframeSelect = document.querySelector('#live-timeframe');
+  const supported = {
+    'Scalping': ['1m', '5m'],
+    'Day trading': ['5m', '15m', '30m', '1H'],
+    'Swing trading': ['15m', '30m', '1H', '4H'],
+    'Position trading': ['4H', '1D'],
+  }[select.value];
+  if (!supported.includes(timeframeSelect.value)) {
+    timeframeSelect.value = select.value === 'Scalping' ? '1m' : select.value === 'Position trading' ? '4H' : select.value === 'Swing trading' ? '1H' : '1H';
+    timeframeSelect.dispatchEvent(new Event('change', {bubbles:true}));
+  }
   select.dispatchEvent(new Event('change', {bubbles:true}));
   updateHorizonPicker();
   closeHorizonPicker();
