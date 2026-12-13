@@ -117,9 +117,44 @@ void PollBoma()
    ExecuteTicket(fields);
   }
 
+bool ResolveBrokerSymbol(string requested,string &resolved,string &error)
+  {
+   if(SymbolSelect(requested,true))
+     {
+      resolved=requested;
+      return(true);
+     }
+   string prefix=requested;
+   StringToUpper(prefix);
+   int matches=0;
+   string candidate="";
+   for(int index=0;index<SymbolsTotal(false);index++)
+     {
+      string name=SymbolName(index,false);
+      string normalized=name;
+      StringToUpper(normalized);
+      if(StringFind(normalized,prefix)==0)
+        {
+         matches++;
+         candidate=name;
+        }
+     }
+   if(matches==1 && SymbolSelect(candidate,true))
+     {
+      resolved=candidate;
+      Print("Boma Bridge: mapped requested symbol ",requested," to broker symbol ",resolved,".");
+      return(true);
+     }
+   error=matches>1
+      ? "Several broker symbols begin with "+requested+". Enter the exact symbol shown in Market Watch."
+      : "Broker symbol is unavailable in Market Watch: "+requested+". Enter the exact symbol shown in Market Watch.";
+   return(false);
+  }
+
 void ExecuteTicket(string &fields[])
   {
-   string id=fields[1], symbol=fields[2], side=fields[3], orderType=fields[4];
+   string id=fields[1], requestedSymbol=fields[2], side=fields[3], orderType=fields[4];
+   string symbol, symbolError;
    double entry=StringToDouble(fields[5]), stop=StringToDouble(fields[6]), target=StringToDouble(fields[7]);
    double requestedLots=StringToDouble(fields[8]), riskPercent=StringToDouble(fields[10]);
    string seenKey="Boma.MT4."+id;
@@ -138,9 +173,9 @@ void ExecuteTicket(string &fields[])
       Reject(id,"MT4 algorithmic trading is disabled or the account cannot trade.");
       return;
      }
-   if(!SymbolSelect(symbol,true))
+   if(!ResolveBrokerSymbol(requestedSymbol,symbol,symbolError))
      {
-      Reject(id,"Broker symbol is unavailable in Market Watch: "+symbol);
+      Reject(id,symbolError);
       return;
      }
    RefreshRates();
