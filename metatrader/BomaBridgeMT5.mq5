@@ -4,7 +4,7 @@
 
 #include <Trade/Trade.mqh>
 
-input string BomaApiRoot = "https://YOUR-BOMA-DOMAIN.vercel.app";
+input string BomaApiRoot = "https://boma-mu.vercel.app";
 input string DeviceToken = "";
 input bool AllowLiveOrders = false;
 input int PollSeconds = 3;
@@ -17,6 +17,11 @@ string lockName="BomaBridge.MT5.lock";
 
 int OnInit()
   {
+   if(StringFind(BomaApiRoot,"https://")!=0 || StringFind(BomaApiRoot,"YOUR-BOMA-DOMAIN")>=0)
+     {
+      Print("Boma Bridge: set BomaApiRoot to https://boma-mu.vercel.app in the EA inputs.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
    if(StringLen(DeviceToken)<32)
      {
       Print("Boma Bridge: pair this terminal in Boma and enter its device token in EA inputs.");
@@ -27,7 +32,7 @@ int OnInit()
    trade.SetDeviationInPoints((ulong)MathMax(0,DeviationPoints));
    trade.SetAsyncMode(false);
    EventSetTimer((int)MathMax(2,PollSeconds));
-   Print("Boma Bridge MT5 ready. Trading is demo-only until AllowLiveOrders is enabled in EA inputs.");
+   Print("Boma Bridge MT5 ready. API: ",BomaApiRoot,". Trading is demo-only until AllowLiveOrders is enabled in EA inputs.");
    return(INIT_SUCCEEDED);
   }
 

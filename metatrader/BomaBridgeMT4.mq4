@@ -2,7 +2,7 @@
 #property version   "1.00"
 #property description "Receives user-confirmed Boma tickets and submits them to the logged-in MT4 account."
 
-input string BomaApiRoot = "https://YOUR-BOMA-DOMAIN.vercel.app";
+input string BomaApiRoot = "https://boma-mu.vercel.app";
 input string DeviceToken = "";
 input bool AllowLiveOrders = false;
 input int PollSeconds = 3;
@@ -14,6 +14,11 @@ string lockName = "BomaBridge.MT4.lock";
 
 int OnInit()
   {
+   if(StringFind(BomaApiRoot,"https://")!=0 || StringFind(BomaApiRoot,"YOUR-BOMA-DOMAIN")>=0)
+     {
+      Print("Boma Bridge: set BomaApiRoot to https://boma-mu.vercel.app in the EA inputs.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
    if(StringLen(DeviceToken) < 32)
      {
       Print("Boma Bridge: pair this terminal in Boma and enter its device token in EA inputs.");
@@ -21,7 +26,7 @@ int OnInit()
      }
    if(!GlobalVariableCheck(lockName)) GlobalVariableSet(lockName,0.0);
    EventSetTimer(MathMax(2,PollSeconds));
-   Print("Boma Bridge MT4 ready. Trading is demo-only until AllowLiveOrders is enabled in EA inputs.");
+   Print("Boma Bridge MT4 ready. API: ",BomaApiRoot,". Trading is demo-only until AllowLiveOrders is enabled in EA inputs.");
    return(INIT_SUCCEEDED);
   }
 

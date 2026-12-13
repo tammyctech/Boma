@@ -634,13 +634,13 @@ async function waitForTradeResult(ticketId) {
         statusNode.textContent = `Terminal rejected the order: ${payload.message || 'review the MetaTrader log.'}`;
         return;
       }
-      statusNode.textContent = 'Queued. Waiting for the matching desktop MetaTrader terminal…';
+      statusNode.textContent = 'Queued, but the terminal has not picked it up yet. Check that the matching MT4/MT5 EA is attached, Algo Trading is enabled, https://boma-mu.vercel.app is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.';
     } catch (error) {
       statusNode.textContent = error.message || 'Order is queued; status check failed.';
       return;
     }
   }
-  statusNode.textContent = 'Still queued. Confirm the matching desktop terminal is open, online, and running Boma Bridge.';
+  statusNode.textContent = 'Still queued. The matching desktop EA has not reached Boma. Check its Experts log, WebRequest URL permission, DeviceToken, and that it is attached to a chart with Algo Trading enabled.';
 }
 
 document.querySelector('#trade-button').addEventListener('click', openTradeTicket);

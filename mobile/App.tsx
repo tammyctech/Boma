@@ -214,7 +214,7 @@ export default function App() {
       });
       const queued = await response.json();
       if (!response.ok) throw new Error(queued.error || 'Could not queue this MetaTrader ticket.');
-      setTicketStatus(`Ticket queued for ${ticketPlatform}. Waiting for your connected desktop terminal…`);
+      setTicketStatus(`Ticket queued for ${ticketPlatform}, but the terminal has not picked it up yet. Check that the matching desktop EA is attached, Algo Trading is enabled, https://boma-mu.vercel.app is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.`);
       for (let attempt = 0; attempt < 48; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 2500));
         const statusResponse = await fetch(`${apiBase}/api/trading/status?id=${encodeURIComponent(queued.id)}`, {
@@ -231,7 +231,7 @@ export default function App() {
           return;
         }
       }
-      setTicketStatus('Still queued. Make sure the matching desktop terminal is open and Boma Bridge is running.');
+      setTicketStatus('Still queued. The matching desktop EA has not reached Boma. Check its Experts log, WebRequest URL permission, DeviceToken, and that it is attached to a chart with Algo Trading enabled.');
     } catch (error) {
       setTicketStatus(error instanceof Error ? error.message : 'Could not queue the MetaTrader ticket.');
     } finally { setTicketSubmitting(false); }
