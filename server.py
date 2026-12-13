@@ -269,8 +269,18 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     lower_low = min(item["low"] for item in recent) < min(item["low"] for item in prior)
     momentum_up = closes[-1] > closes[-1 - momentum_bars]
     momentum_down = closes[-1] < closes[-1 - momentum_bars]
-    bullish_alignment = close > ema_fast > ema_slow and fast_rising and momentum_up and rsi >= 50 and higher_high and higher_low
-    bearish_alignment = close < ema_fast < ema_slow and fast_falling and momentum_down and rsi <= 50 and lower_high and lower_low
+    bullish_checks = (
+        close > ema_fast, ema_fast > ema_slow, fast_rising, momentum_up,
+        50 <= rsi <= 78, higher_high and higher_low,
+    )
+    bearish_checks = (
+        close < ema_fast, ema_fast < ema_slow, fast_falling, momentum_down,
+        22 <= rsi <= 50, lower_high and lower_low,
+    )
+    bullish_alignment = all(bullish_checks)
+    bearish_alignment = all(bearish_checks)
+    bullish_alignment_count = sum(bullish_checks)
+    bearish_alignment_count = sum(bearish_checks)
     direction = "bullish" if bullish_alignment else "bearish" if bearish_alignment else "neutral"
     swing_high = max(item["high"] for item in candles[-12:])
     swing_low = min(item["low"] for item in candles[-12:])
@@ -306,8 +316,23 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     direction_word = direction if direction != "neutral" else "neutral"
     if not timeframe_supported:
         reason = f"{trading_style} is configured for {', '.join(supported_timeframes)} candles. The selected {timeframe} timeframe does not fit this horizon."
+    elif trading_style == "Scalping" and rsi >= 78 and ema_fast > ema_slow and higher_high and higher_low:
+        reason = f"Scalp BUY blocked: RSI ({rsi_period}) is overbought at {rsi:.1f} and recent momentum is {'flat' if not momentum_up else 'still rising'}. Wait for RSI to cool and a fresh candle close before considering an entry."
+    elif trading_style == "Scalping" and rsi <= 22 and ema_fast < ema_slow and lower_high and lower_low:
+        reason = f"Scalp SELL blocked: RSI ({rsi_period}) is oversold at {rsi:.1f} and recent momentum is {'flat' if not momentum_down else 'still falling'}. Wait for RSI to recover and a fresh candle close before considering an entry."
     elif direction == "neutral":
-        reason = "Price, trend, momentum, and swing structure do not agree. Wait for alignment before considering a direction."
+        missing = []
+        if close > ema_fast > ema_slow and fast_rising and higher_high and higher_low and not momentum_up:
+            missing.append("fresh upward momentum")
+        elif close < ema_fast < ema_slow and fast_falling and lower_high and lower_low and not momentum_down:
+            missing.append("fresh downward momentum")
+        if ema_fast > ema_slow and rsi > 78:
+            missing.append(f"RSI to cool below 78 (now {rsi:.1f})")
+        elif ema_fast < ema_slow and rsi < 22:
+            missing.append(f"RSI to recover above 22 (now {rsi:.1f})")
+        if not missing:
+            missing.append("trend, momentum, RSI, and swing structure to align")
+        reason = "Wait for " + " and ".join(missing) + ". No entry is confirmed."
     elif overextended:
         reason = f"{direction_word.capitalize()} bias found, but price is over 2 ATR from EMA {fast_period}. Wait for a pullback."
     elif not tradeable:
@@ -315,7 +340,8 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     else:
         reason = f"Conditional {direction_word} setup from completed {source} candles. Verify current broker prices and execution costs."
     confirmation = f"Wait for a {timeframe} candle close to confirm {direction_word} continuation near {fmt(close)}." if tradeable else "Wait for price, trend, momentum, and swing structure to align on a supported timeframe."
-    confidence = 72 if direction != "neutral" else min(58, 35 + int(abs(rsi - 50)))
+    alignment_count = bullish_alignment_count if direction == "bullish" else bearish_alignment_count if direction == "bearish" else max(bullish_alignment_count, bearish_alignment_count)
+    confidence = min(80, 30 + alignment_count * 8) if direction != "neutral" else min(58, 30 + alignment_count * 5)
     return {
         "chart_readable": True, "instrument_seen": f"{instrument} · {source}",
         "instrument_match": "match", "timeframes_seen": [timeframe],
@@ -333,7 +359,11 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
         "tradeability_reason": reason, "missing_levels": [] if tradeable else ["entry, stop loss, and targets"],
         "risk_level": "High" if atr / close > 0.04 else "Medium" if atr / close > 0.015 else "Low",
         "market_structure": f"{trend}; {structure}",
-        "confidence_basis": "Trend direction, trend slope, momentum, RSI, and swing structure align; this is not a statistically validated probability.",
+        "confidence_basis": (
+            f"All six rule checks align for the {direction} read; this describes chart clarity, not a statistically validated probability."
+            if direction != "neutral" else
+            f"Only {alignment_count} of six checks align in the strongest direction; mixed or missing confirmation lowers chart clarity. This is not a win probability."
+        ),
         "final_instruction": "Wait for the stated candle confirmation; do not enter immediately." if tradeable else "NO TRADE. WAIT FOR BETTER CONFIRMATION.",
         "instrument_selected": instrument, "timeframes": [timeframe], "timeframe": timeframe,
         "trading_style": trading_style, "analysis_method": "Live trend and price-action rules",
