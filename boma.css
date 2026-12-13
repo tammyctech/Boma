@@ -237,7 +237,7 @@
   #analysis-result .next-step { align-items: flex-start; padding: 9px 10px; }
   #analysis-result .next-step p { line-height: 1.4; }
   #analysis-result .analysis-more summary { min-height: 38px; }
-  body.analysis-sheet-open #analysis-result { position: fixed; z-index: 39; right: 0; bottom: 0; left: 0; width: min(100%, 760px); max-height: min(88dvh, 820px); margin: 0 auto; padding: 10px 16px calc(22px + env(safe-area-inset-bottom)); border: 1px solid var(--line); border-bottom: 0; border-radius: 17px 17px 0 0; background: var(--surface); box-shadow: 0 -12px 48px #18231b24; animation: analysis-sheet-enter .32s cubic-bezier(.2,.7,.2,1) both; }
+  body.analysis-sheet-open #analysis-result { position: fixed; z-index: 39; right: 0; bottom: 0; left: 0; width: min(100%, 760px); max-height: min(88dvh, 820px); overflow-y: auto; overscroll-behavior: contain; margin: 0 auto; padding: 10px 16px calc(22px + env(safe-area-inset-bottom)); border: 1px solid var(--line); border-bottom: 0; border-radius: 17px 17px 0 0; background: var(--surface); box-shadow: 0 -12px 48px #18231b24; animation: analysis-sheet-enter .32s cubic-bezier(.2,.7,.2,1) both; }
   .analysis-sheet-handle { position: sticky; z-index: 1; top: -10px; display: flex; height: 29px; align-items: flex-start; justify-content: center; margin: -10px -16px 9px; padding-top: 9px; background: var(--surface); }
   .analysis-sheet-handle > span { width: 38px; height: 4px; border-radius: 4px; background: var(--line-strong); }
   .analysis-sheet-handle > button { position: absolute; top: 8px; right: 13px; display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-soft); color: var(--muted); font-size: 17.64px; cursor: pointer; }
@@ -272,7 +272,7 @@
 .account-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 body.auth-required { overflow: hidden; background: var(--paper); }
 body.auth-required .app-shell { visibility: hidden; }
-.account-dialog { display: grid; width: min(860px, calc(100vw - 40px)); min-height: 470px; max-height: min(720px, 90vh); grid-template-columns: .9fr 1.1fr; border-color: #d8dfd6; border-radius: 11px; }
+.account-dialog { display: grid; width: min(860px, calc(100vw - 40px)); min-height: min(470px, calc(100dvh - 32px)); max-height: min(720px, calc(100dvh - 32px)); grid-template-columns: .9fr 1.1fr; border-color: #d8dfd6; border-radius: 11px; }
 .account-sidebar { display: flex; min-height: 470px; flex-direction: column; justify-content: space-between; padding: 30px; background: #34483a; color: #f5f5ef; }
 .account-brand { display: inline-flex; width: max-content; align-items: center; gap: 9px; color: #f5f5ef; font: 750 19.6px var(--display); letter-spacing: -1px; text-decoration: none; }
 .account-brand img { width: 34px; height: 34px; }
@@ -285,7 +285,7 @@ body.auth-required .app-shell { visibility: hidden; }
 .account-side-note > span { color: #b6c7ac; font: 11.76px var(--mono); }
 .account-side-note p { margin: 0; color: #e3e9e1; font-size: 11.76px; line-height: 1.6; }
 .account-sidebar > small { margin-top: 23px; color: #aab9a7; font: 9.8px var(--mono); letter-spacing: .7px; }
-.account-content { display: flex; min-width: 0; flex-direction: column; overflow: auto; padding: 30px 42px 24px; background: #fff; }
+.account-content { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding: 30px 42px 24px; background: #fff; }
 .account-content-top { display: flex; align-items: center; justify-content: space-between; }
 .account-content-top .journal-close { width: 32px; height: 32px; border-radius: 50%; }
 .account-overline { color: var(--muted); }
@@ -352,7 +352,7 @@ body.auth-required .app-shell { visibility: hidden; }
 @media (max-width: 600px) {
   .account-dialog { width: min(100% - 24px, 460px); min-height: 0; max-height: min(760px, 92dvh); grid-template-columns: 1fr; }
   .account-sidebar { display: none; }
-  .account-content { min-height: min(610px, 88dvh); padding: 24px 24px 20px; }
+  .account-content { min-height: 0; padding: 24px 24px calc(20px + env(safe-area-inset-bottom)); }
   .account-heading { margin-top: 28px; }
   .account-heading h2 { font-size: 23.52px; }
   .bottom-nav { width: calc(100% - 24px); }
