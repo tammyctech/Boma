@@ -54,6 +54,7 @@ const accountHeaders = (extra = {}) => ({ ...extra, ...(authToken() ? { Authoriz
 
 function renderAccount() {
   const signedIn = Boolean(signedInUser);
+  document.body.classList.toggle('auth-required', !signedIn);
   document.querySelector('#account-form').classList.toggle('hidden', signedIn);
   document.querySelector('#account-signed-in').classList.toggle('hidden', !signedIn);
   document.querySelector('#account-title').textContent = signedIn ? 'Your account' : accountMode === 'login' ? 'Sign in' : 'Create account';
@@ -88,15 +89,22 @@ async function loadPairedDevices() {
 }
 
 async function restoreAccount() {
-  if (!authToken()) return;
+  if (!authToken()) {
+    signedInUser = null;
+    renderAccount();
+    accountModal.classList.remove('hidden');
+    return;
+  }
   try {
     const response = await fetch('/api/auth/me', { headers: accountHeaders(), cache: 'no-store' });
     if (!response.ok) throw new Error('Session expired');
     signedInUser = (await response.json()).user;
     await loadPairedDevices();
+    accountModal.classList.add('hidden');
   } catch {
     sessionStorage.removeItem('boma.auth.token');
     signedInUser = null;
+    accountModal.classList.remove('hidden');
   }
   renderAccount();
 }
@@ -762,7 +770,9 @@ document.querySelector('#account-open').addEventListener('click', async () => {
   document.querySelector(signedInUser ? '#pair-terminal' : '#account-email').focus();
 });
 document.querySelector('#account-nav-open').addEventListener('click', () => document.querySelector('#account-open').click());
-document.querySelectorAll('[data-close-account]').forEach(button => button.addEventListener('click', () => accountModal.classList.add('hidden')));
+document.querySelectorAll('[data-close-account]').forEach(button => button.addEventListener('click', () => {
+  if (signedInUser) accountModal.classList.add('hidden');
+}));
 document.querySelector('#account-switch').addEventListener('click', event => {
   accountMode = accountMode === 'login' ? 'register' : 'login';
   document.querySelector('#account-submit').textContent = accountMode === 'login' ? 'Sign in' : 'Create account';
@@ -789,6 +799,7 @@ document.querySelector('#account-form').addEventListener('submit', async event =
     await loadPairedDevices();
     status.textContent = 'Signed in.';
     renderAccount();
+    accountModal.classList.add('hidden');
   } catch (error) { status.textContent = error.message || 'Could not sign in.'; }
   finally { submit.disabled = false; }
 });
@@ -811,7 +822,7 @@ document.querySelector('#account-logout').addEventListener('click', async () => 
   accountMode = 'login';
   renderAccount();
   document.querySelector('#account-switch').textContent = 'Create account';
-  document.querySelector('#account-modal').classList.add('hidden');
+  accountModal.classList.remove('hidden');
 });
 restoreAccount();
 
