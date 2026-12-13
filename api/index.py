@@ -1,4 +1,4 @@
-"""Create a Boma account."""
+"""Single Vercel function dispatching all Boma API routes."""
 
 from server import BomaHandler
 

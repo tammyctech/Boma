@@ -599,6 +599,14 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
 class BomaHandler(BaseHTTPRequestHandler):
     server_version = "Boma/1.0"
 
+    def api_path(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/index":
+            routed = parse_qs(parsed.query).get("boma_path", [None])[0]
+            if routed:
+                return routed
+        return parsed.path
+
     def log_message(self, fmt, *args):
         sys.stderr.write("%s - %s\n" % (self.log_date_time_string(), fmt % args))
 
@@ -727,7 +735,7 @@ class BomaHandler(BaseHTTPRequestHandler):
         return device
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        path = self.api_path()
         if path == "/api/health":
             config = ai_provider_config()
             configured = bool(config["key"]) and config["key"] != "replace_me" and bool(config["url"])
@@ -791,7 +799,7 @@ class BomaHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
-        path = urlparse(self.path).path
+        path = self.api_path()
         if path == "/api/auth/register":
             self.do_auth("register")
             return
