@@ -272,7 +272,7 @@
 .account-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 body.auth-required { overflow: hidden; background: var(--paper); }
 body.auth-required .app-shell { visibility: hidden; }
-.account-dialog { display: grid; width: min(860px, calc(100vw - 40px)); min-height: min(470px, calc(100dvh - 32px)); max-height: min(720px, calc(100dvh - 32px)); grid-template-columns: .9fr 1.1fr; border-color: #d8dfd6; border-radius: 11px; }
+.account-dialog { display: grid; width: min(860px, calc(100vw - 40px)); min-height: min(470px, calc(100dvh - 32px)); max-height: min(720px, calc(100dvh - 32px)); grid-template-columns: .9fr 1.1fr; grid-template-rows: minmax(0, 1fr); border-color: #d8dfd6; border-radius: 11px; }
 .account-sidebar { display: flex; min-height: 470px; flex-direction: column; justify-content: space-between; padding: 30px; background: #34483a; color: #f5f5ef; }
 .account-brand { display: inline-flex; width: max-content; align-items: center; gap: 9px; color: #f5f5ef; font: 750 19.6px var(--display); letter-spacing: -1px; text-decoration: none; }
 .account-brand img { width: 34px; height: 34px; }
@@ -293,6 +293,7 @@ body.auth-required .app-shell { visibility: hidden; }
 .account-heading h2 { margin: 0; color: var(--ink); font: 650 26.46px/1.2 var(--display); letter-spacing: -.8px; }
 .account-heading p { margin: 8px 0 0; color: var(--muted); font-size: 12.74px; line-height: 1.5; }
 .account-form, .account-signed-in { display: grid; gap: 12px; margin-top: 22px; }
+.account-signed-in { flex: 1; min-height: 0; align-content: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #cad3c7 transparent; }
 .account-form label, .account-field { display: grid; min-width: 0; gap: 6px; }
 .account-form label > span, .account-field > span { color: var(--muted); font: 500 10.78px var(--mono); letter-spacing: .7px; }
 .account-form input, .account-field select { width: 100%; min-height: 43px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 5px; outline: 0; background: #fff; color: var(--ink); font: 13.72px var(--sans); transition: border-color .15s, box-shadow .15s; }
