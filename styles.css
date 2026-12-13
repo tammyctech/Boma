@@ -228,6 +228,8 @@ footer a { color: var(--green); }
   .main-content { padding-right: 24px; padding-left: 24px; }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
   .market-panel, .insight-panel { min-height: 0; }
+  .insight-panel { display: contents; }
+  .insight-panel > .panel-title-row, .insight-panel > .initial-empty { display: none; }
   .page-intro { padding-top: 27px; }
   .empty-preview { min-height: 230px; }
 }
