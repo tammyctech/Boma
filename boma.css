@@ -323,6 +323,20 @@ body.auth-required .app-shell { visibility: hidden; }
 .paired-device span { color: var(--muted); font: 11.76px var(--sans); }
 .paired-device button { justify-self: start; margin-top: 3px; padding: 4px 0; border: 0; background: transparent; color: #9a5148; font: 600 11.76px var(--sans); cursor: pointer; }
 .paired-device code { overflow-wrap: anywhere; color: var(--green); font-size: 11.76px; }
+.connection-guide { margin-top: 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.connection-guide > summary, .connection-platform > summary { min-height: 40px; display: flex; align-items: center; justify-content: space-between; color: var(--green); font-size: 12.74px; font-weight: 600; cursor: pointer; list-style: none; }
+.connection-guide summary::-webkit-details-marker, .connection-platform summary::-webkit-details-marker { display: none; }
+.connection-guide > summary::after, .connection-platform > summary::after { content: '＋'; color: var(--muted); font-size: 15px; font-weight: 400; }
+.connection-guide[open] > summary::after, .connection-platform[open] > summary::after { content: '−'; }
+.connection-guide-intro, .connection-guide-note { margin: 2px 0 12px; color: var(--muted); font-size: 11.76px; line-height: 1.55; }
+.connection-platform { padding: 0 10px; border-top: 1px solid var(--line); }
+.connection-platform > summary { color: var(--ink-soft); }
+.connection-platform ol { display: grid; gap: 8px; margin: 4px 0 14px; padding-left: 22px; color: var(--muted); font-size: 11.76px; line-height: 1.55; }
+.connection-platform li { padding-left: 2px; }
+.connection-platform code { overflow-wrap: anywhere; color: var(--green); font-size: 10.78px; }
+.ea-download { display: flex; min-height: 36px; align-items: center; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--green); font-size: 11.76px; font-weight: 600; text-decoration: none; }
+.ea-download:hover { background: var(--green-soft); }
+.connection-guide-note { margin: 12px 0; }
 @keyframes analysis-spin { to { transform: rotate(360deg); } }
 @media (max-width: 900px) {
   body.analysis-progress-open { overflow: hidden; }
