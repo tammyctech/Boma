@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform,
+  ActivityIndicator, Alert, Animated, Image, KeyboardAvoidingView, Modal, Platform,
   Pressable, RefreshControl, ScrollView, StatusBar as NativeStatusBar,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
@@ -17,7 +17,6 @@ const C = {
 };
 const API_KEY = 'boma.mobile.apiBase.v1';
 const JOURNAL_KEY = 'boma.mobile.journal.v1';
-const INTRO_KEY = 'boma.mobile.intro.v1';
 const PAIRS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'BTC/USD', 'BTC/USDT'];
 const SCREEN_TIMES = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 const LIVE_TIMES = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
@@ -46,6 +45,10 @@ function price(value?: string | number) {
   if (value === undefined || value === null || value === '' || value === 'Not shown') return '—';
   return String(value);
 }
+function numericPrice(value?: string | number) {
+  const parsed = Number(String(value ?? '').replaceAll(',', '').match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
+  return Number.isFinite(parsed) ? String(parsed) : '';
+}
 function tidyBase(url: string) { return url.trim().replace(/\/+$/, ''); }
 function initials(pair: string) { return pair === 'XAU/USD' ? 'Au' : pair.split('/')[0].slice(0, 2); }
 function pairTitle(pair: string) { return pair === 'XAU/USD' ? 'GOLD / USD' : pair.replace('/', ' / '); }
@@ -53,11 +56,25 @@ function pairMarket(pair: string) { return pair.startsWith('BTC/') ? 'CRYPTO · 
 
 export default function App() {
   const [ready, setReady] = useState(false);
-  const [showIntro, setShowIntro] = useState(false);
-  const [introIndex, setIntroIndex] = useState(0);
+  const [splashMinimumDone, setSplashMinimumDone] = useState(false);
+  const [splashHidden, setSplashHidden] = useState(false);
   const [tab, setTab] = useState<'Analysis' | 'Journal' | 'Risk'>('Analysis');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pairPickerOpen, setPairPickerOpen] = useState(false);
+  const [analysisSheetOpen, setAnalysisSheetOpen] = useState(false);
+  const [tradeTicketOpen, setTradeTicketOpen] = useState(false);
+  const [ticketPlatform, setTicketPlatform] = useState<'MT4' | 'MT5'>('MT5');
+  const [ticketOrderType, setTicketOrderType] = useState<'MARKET' | 'LIMIT' | 'STOP'>('MARKET');
+  const [ticketTargetChoice, setTicketTargetChoice] = useState(1);
+  const [ticketSymbol, setTicketSymbol] = useState('');
+  const [ticketLots, setTicketLots] = useState('0.01');
+  const [ticketEntry, setTicketEntry] = useState('');
+  const [ticketStop, setTicketStop] = useState('');
+  const [ticketTakeProfit, setTicketTakeProfit] = useState('');
+  const [ticketToken, setTicketToken] = useState('');
+  const [ticketConfirmed, setTicketConfirmed] = useState(false);
+  const [ticketStatus, setTicketStatus] = useState('Review every field. No order has been sent.');
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
   const [apiInput, setApiInput] = useState('');
   const [apiBase, setApiBase] = useState('');
   const [apiState, setApiState] = useState<'unset' | 'checking' | 'ready' | 'offline'>('unset');
@@ -78,18 +95,41 @@ export default function App() {
   const [source, setSource] = useState('');
   const [marketBusy, setMarketBusy] = useState(false);
   const [journal, setJournal] = useState<JournalEntry[]>([]);
+  const splashBar = useRef(new Animated.Value(0)).current;
+  const splashOpacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSplashMinimumDone(true), 1260);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (splashHidden) return;
+    const progress = Animated.loop(Animated.sequence([
+      Animated.timing(splashBar, { toValue: 1, duration: 750, useNativeDriver: true }),
+      Animated.timing(splashBar, { toValue: 0, duration: 0, useNativeDriver: true }),
+    ]));
+    progress.start();
+    return () => progress.stop();
+  }, [splashHidden, splashBar]);
+
+  useEffect(() => {
+    if (!ready || !splashMinimumDone) return;
+    const fade = Animated.timing(splashOpacity, { toValue: 0, duration: 280, useNativeDriver: true });
+    fade.start(({ finished }) => { if (finished) setSplashHidden(true); });
+    return () => fade.stop();
+  }, [ready, splashMinimumDone, splashOpacity]);
 
   useEffect(() => {
     (async () => {
       try {
-        const [savedBase, savedJournal, introDone] = await Promise.all([
-          AsyncStorage.getItem(API_KEY), AsyncStorage.getItem(JOURNAL_KEY), AsyncStorage.getItem(INTRO_KEY),
+        const [savedBase, savedJournal] = await Promise.all([
+          AsyncStorage.getItem(API_KEY), AsyncStorage.getItem(JOURNAL_KEY),
         ]);
-        const initialBase = tidyBase(savedBase || process.env.EXPO_PUBLIC_BOMA_API_URL || '');
+        const initialBase = tidyBase(savedBase || process.env.EXPO_PUBLIC_BOMA_API_URL || 'https://boma-mu.vercel.app');
         setApiBase(initialBase); setApiInput(initialBase);
         if (savedJournal) setJournal(JSON.parse(savedJournal));
-        setShowIntro(!introDone);
-      } catch { setShowIntro(true); }
+      } catch { /* The chart desk can start with local defaults. */ }
       finally { setReady(true); }
     })();
   }, []);
@@ -138,10 +178,6 @@ export default function App() {
     return isBtcSpot ? currency === 'USD' ? riskAmount / stop : 0 : pip ? riskAmount / (stop * pip) : 0;
   }, [riskAmount, stopDistance, pipValue, isBtcSpot, currency]);
 
-  async function finishIntro() {
-    await AsyncStorage.setItem(INTRO_KEY, 'done');
-    setShowIntro(false);
-  }
   async function saveApiUrl() {
     const next = tidyBase(apiInput);
     if (next && !/^https?:\/\//i.test(next)) { Alert.alert('Check the URL', 'Start the address with https://'); return; }
@@ -175,10 +211,66 @@ export default function App() {
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
+  function openTradeTicket() {
+    if (!analysis?.tradeable_setup) return;
+    const lowText = numericPrice(analysis.entry_low);
+    const highText = numericPrice(analysis.entry_high) || lowText;
+    const low = lowText ? Number(lowText) : Number.NaN;
+    const high = highText ? Number(highText) : Number.NaN;
+    const entry = Number.isFinite(low) && Number.isFinite(high) ? (low + high) / 2 : low;
+    const targets = [analysis.take_profit_1, analysis.take_profit_2, analysis.take_profit_3];
+    const suggestedLots = mode === 'live' && pair === 'BTC/USDT' ? '0.01' : positionSize > 0 ? positionSize.toFixed(3) : '0.01';
+    setTicketPlatform('MT5'); setTicketOrderType('MARKET'); setTicketTargetChoice(1);
+    setTicketSymbol((analysis.instrument_selected || pair).replaceAll('/', ''));
+    setTicketLots(suggestedLots); setTicketEntry(Number.isFinite(entry) ? String(entry) : '');
+    setTicketStop(numericPrice(analysis.stop_loss)); setTicketTakeProfit(numericPrice(targets[0]));
+    setTicketToken(''); setTicketConfirmed(false);
+    setTicketStatus('Review every field. No order has been sent.');
+    setTradeTicketOpen(true);
+  }
+  async function submitTradeTicket() {
+    if (!analysis?.tradeable_setup || !apiBase || !ticketToken.trim() || !ticketConfirmed || ticketSubmitting) return;
+    setTicketSubmitting(true); setTicketStatus('Sending the reviewed ticket to Boma…');
+    try {
+      const response = await fetch(`${apiBase}/api/trading/intents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Boma-Trade-Token': ticketToken.trim() },
+        body: JSON.stringify({
+          platform: ticketPlatform, instrument: analysis.instrument_selected || pair,
+          direction: analysis.direction === 'bullish' ? 'BUY' : 'SELL', order_type: ticketOrderType,
+          broker_symbol: ticketSymbol.trim(), entry: ticketEntry, stop_loss: ticketStop,
+          take_profit: ticketTakeProfit, lots: ticketLots, balance,
+          risk_percent: riskPercent,
+        }),
+      });
+      const queued = await response.json();
+      if (!response.ok) throw new Error(queued.error || 'Could not queue this MetaTrader ticket.');
+      setTicketStatus(`Ticket queued for ${ticketPlatform}. Waiting for your connected desktop terminal…`);
+      for (let attempt = 0; attempt < 48; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        const statusResponse = await fetch(`${apiBase}/api/trading/status?id=${encodeURIComponent(queued.id)}`, {
+          headers: { 'X-Boma-Trade-Token': ticketToken.trim() },
+        });
+        const status = await statusResponse.json();
+        if (!statusResponse.ok) throw new Error(status.error || 'Could not check MetaTrader ticket status.');
+        if (status.status === 'sent') {
+          setTicketStatus(`MetaTrader accepted the ticket: ${status.message || 'check the terminal for execution details.'} Verify the resulting order in the terminal.`);
+          return;
+        }
+        if (status.status === 'rejected') {
+          setTicketStatus(`MetaTrader rejected the ticket: ${status.message || 'review the terminal log.'}`);
+          return;
+        }
+      }
+      setTicketStatus('Still queued. Make sure the matching desktop terminal is open and Boma Bridge is running.');
+    } catch (error) {
+      setTicketStatus(error instanceof Error ? error.message : 'Could not queue the MetaTrader ticket.');
+    } finally { setTicketSubmitting(false); }
+  }
   async function analyze() {
     if (!apiBase) { setSettingsOpen(true); Alert.alert('Connect Boma', 'Add your deployed Boma URL in Settings first.'); return; }
     if (mode === 'screenshot' && !image) { Alert.alert('Add a screenshot', 'Choose one chart image before starting analysis.'); return; }
-    setLoading(true); setAnalysis(null);
+    setLoading(true); setAnalysis(null); setAnalysisSheetOpen(true); setTradeTicketOpen(false);
     try {
       let response: Response;
       if (mode === 'live') {
@@ -198,13 +290,14 @@ export default function App() {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Analysis could not be completed.');
       const result = payload.analysis as Analysis;
-      setAnalysis(result); setTab('Analysis');
+      setAnalysis(result); setTab('Analysis'); setAnalysisSheetOpen(true);
       if (result.latest_price && result.stop_loss) {
         const current = Number(result.latest_price);
         const stop = Number(String(result.stop_loss).replaceAll(',', '').match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
         if (Number.isFinite(stop) && current > 0) setStopDistance((Math.abs(current - stop) / (pair === 'BTC/USDT' ? 1 : 0.0001)).toFixed(pair === 'BTC/USDT' ? 2 : 1));
       }
     } catch (error) {
+      setAnalysisSheetOpen(false);
       Alert.alert('Analysis failed', error instanceof Error ? error.message : 'Check your connection and try again.');
     } finally { setLoading(false); }
   }
@@ -233,11 +326,11 @@ export default function App() {
     setJournal(next); await AsyncStorage.setItem(JOURNAL_KEY, JSON.stringify(next));
   }
 
-  if (!ready) return <SafeAreaProvider><SafeAreaView style={s.loadingPage}><NativeStatusBar barStyle="dark-content" backgroundColor={C.paper}/><ActivityIndicator color={C.green}/><Text style={s.loadingText}>Preparing your chart desk</Text></SafeAreaView></SafeAreaProvider>;
+  if (!splashHidden) return <SafeAreaProvider><SafeAreaView style={s.loadingPage}><NativeStatusBar barStyle="dark-content"/><Animated.View style={[s.loadingLockup,{opacity:splashOpacity}]}><View style={s.loadingMark}><Text style={s.loadingMarkText}>B</Text></View><Text style={s.loadingBrand}>boma<Text style={{color:'#758D6D'}}>.</Text></Text><Text style={s.loadingText}>Preparing your workspace</Text><View style={s.loadingTrack}><Animated.View style={[s.loadingBar,{transform:[{translateX:splashBar.interpolate({inputRange:[0,1],outputRange:[-38,90]})}]}]}/></View></Animated.View></SafeAreaView></SafeAreaProvider>;
 
   return (
     <SafeAreaProvider><SafeAreaView style={s.app}>
-      <NativeStatusBar barStyle="dark-content" backgroundColor={C.paper}/>
+      <NativeStatusBar barStyle="dark-content"/>
       <View style={s.header}>
         <View style={s.brandLine}><View style={s.brandMark}><Text style={s.brandMarkText}>B</Text></View><Text style={s.brand}>boma<Text style={{color:'#799170'}}>.</Text></Text></View>
         <Pressable onPress={() => { setApiInput(apiBase); setSettingsOpen(true); }} style={s.settingsButton} accessibilityLabel="Settings"><Text style={s.settingsGlyph}>⚙</Text></Pressable>
@@ -274,7 +367,6 @@ export default function App() {
             <Text style={s.privacyText}>{mode === 'screenshot' ? 'Your image is sent only when you choose Analyze.' : 'Quotes are indicative and can differ from your broker.'}</Text>
           </Card>
           {loading && <Card style={s.progressCard}><ActivityIndicator color={C.green}/><View style={{flex:1}}><Text style={s.progressTitle}>Reading the chart</Text><Text style={s.smallNote}>Checking structure, direction, and key levels…</Text></View></Card>}
-          {analysis && <AnalysisCard data={analysis} pair={pair} timeframe={timeframe} onSave={addToJournal}/>}
           <Text style={s.disclaimer}>Educational market information only. Confidence describes chart clarity, not the probability of profit. Verify prices and risk assumptions independently.</Text>
         </>}
 
@@ -301,6 +393,32 @@ export default function App() {
         <TabButton label="Risk sizing" glyph="⌗" active={tab==='Risk'} onPress={()=>setTab('Risk')}/>
       </View>
 
+
+
+      <Modal visible={analysisSheetOpen} animationType="slide" transparent onRequestClose={()=>tradeTicketOpen?setTradeTicketOpen(false):setAnalysisSheetOpen(false)}>
+        <View style={s.modalShade}><Pressable style={StyleSheet.absoluteFill} onPress={()=>tradeTicketOpen?setTradeTicketOpen(false):setAnalysisSheetOpen(false)} accessibilityLabel="Close analysis sheet"/><View style={s.analysisSheet}>
+          <View style={s.sheetGrip}/><View style={s.sheetHeader}><View><Label>{tradeTicketOpen?'METATRADER BRIDGE':loading&&!analysis?'ANALYSIS IN PROGRESS':'CHART READ'}</Label><Text style={s.sheetTitle}>{tradeTicketOpen?'Review trade ticket':loading&&!analysis?'Reading your chart':'Your analysis'}</Text></View><View style={s.sheetActions}>{tradeTicketOpen&&<Pressable onPress={()=>setTradeTicketOpen(false)} style={s.backSheetButton}><Text style={s.backSheetText}>Analysis</Text></Pressable>}<Pressable onPress={()=>{setAnalysisSheetOpen(false);setTradeTicketOpen(false);}} style={s.closeButton} accessibilityLabel="Close analysis"><Text style={s.closeText}>×</Text></Pressable></View></View>
+          <ScrollView key={tradeTicketOpen?'ticket':'analysis'} style={s.analysisSheetScroll} contentContainerStyle={s.analysisSheetContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {analysis&&!tradeTicketOpen&&<AnalysisCard data={analysis} pair={pair} timeframe={timeframe} onSave={addToJournal} onTrade={openTradeTicket}/>}
+            {loading&&!analysis&&<View style={s.analysisLoading}><ActivityIndicator color={C.green}/><Text style={s.progressTitle}>Checking the chart, structure, and levels…</Text></View>}
+            {analysis&&tradeTicketOpen&&<View style={s.ticketForm}>
+              <Text style={s.ticketIntro}>Use a connected desktop MetaTrader terminal. Start with a demo account; confirm the broker symbol and every level before queueing.</Text>
+              <Label style={{marginTop:12}}>PLATFORM</Label><ChoiceRow values={['MT5','MT4']} value={ticketPlatform} onChange={value=>setTicketPlatform(value as 'MT4'|'MT5')} compact/>
+              <Label style={{marginTop:12}}>EXECUTION</Label><ChoiceRow values={['MARKET','LIMIT','STOP']} value={ticketOrderType} onChange={value=>setTicketOrderType(value as 'MARKET'|'LIMIT'|'STOP')} compact/>
+              <View style={s.ticketFieldsRow}><Field label="BROKER SYMBOL" value={ticketSymbol} onChangeText={setTicketSymbol} autoCapitalize="characters"/><Field label="VOLUME · LOTS" value={ticketLots} onChangeText={setTicketLots} keyboardType="decimal-pad"/></View>
+              <View style={s.ticketFieldsRow}><Field label="ENTRY / REFERENCE" value={ticketEntry} onChangeText={setTicketEntry} keyboardType="decimal-pad"/><Field label="STOP LOSS" value={ticketStop} onChangeText={setTicketStop} keyboardType="decimal-pad"/></View>
+              <Label style={{marginTop:12}}>TAKE PROFIT</Label><View style={s.targetOptions}>{[1,2,3].map(target=>{const key=`take_profit_${target}` as 'take_profit_1'|'take_profit_2'|'take_profit_3';const available=Boolean(analysis[key]);return <Pressable key={target} disabled={!available} onPress={()=>{setTicketTargetChoice(target);setTicketTakeProfit(numericPrice(analysis[key]));}} style={[s.targetOption,ticketTargetChoice===target&&s.targetOptionSelected,!available&&s.targetOptionDisabled]}><Text style={[s.targetOptionText,ticketTargetChoice===target&&s.targetOptionTextSelected]}>TP {target}</Text></Pressable>;})}</View>
+              <Field label="TAKE-PROFIT PRICE" value={ticketTakeProfit} onChangeText={setTicketTakeProfit} keyboardType="decimal-pad"/>
+              <View style={s.fieldWrap}><Text style={s.label}>BRIDGE KEY</Text><View style={s.fieldBox}><TextInput value={ticketToken} onChangeText={setTicketToken} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="BOMA_TRADE_BRIDGE_TOKEN" placeholderTextColor={C.faint} style={s.fieldInput}/></View><Text style={s.smallNote}>This key is used for this ticket only and is not saved on your phone.</Text></View>
+              <Pressable onPress={()=>setTicketConfirmed(value=>!value)} accessibilityRole="checkbox" accessibilityState={{checked:ticketConfirmed}} style={s.ticketConfirm}><View style={[s.ticketCheck,ticketConfirmed&&s.ticketCheckOn]}>{ticketConfirmed&&<Text style={s.ticketCheckMark}>✓</Text>}</View><Text style={s.ticketConfirmText}>I confirmed this is a demo account, and checked the pair, direction, volume, order type, entry, stop loss, and target.</Text></Pressable>
+              <Text style={s.ticketStatus} accessibilityLiveRegion="polite">{ticketStatus}</Text>
+              <Button onPress={submitTradeTicket} disabled={ticketSubmitting||!ticketToken.trim()||!ticketConfirmed||!ticketSymbol.trim()||!ticketLots||!ticketEntry||!ticketStop||!ticketTakeProfit} style={{marginTop:12}}>{ticketSubmitting?'Queueing ticket…':`Queue reviewed ticket for ${ticketPlatform}`}</Button>
+              <Text style={s.ticketFootnote}>The desktop Boma Bridge EA must be connected. Its default settings reject live-account orders. Verify any accepted ticket in MetaTrader.</Text>
+            </View>}
+          </ScrollView>
+        </View></View>
+      </Modal>
+
       <Modal visible={pairPickerOpen} animationType="slide" transparent onRequestClose={()=>setPairPickerOpen(false)}>
         <View style={s.modalShade}><Pressable style={StyleSheet.absoluteFill} onPress={()=>setPairPickerOpen(false)} accessibilityLabel="Close trading pair list"/><View style={s.pairPickerSheet}>
           <View style={s.sheetGrip}/><View style={s.sheetHeader}><View><Label>MARKETS</Label><Text style={s.sheetTitle}>Select trading pair</Text><Text style={s.sheetCopy}>Choose the market for your chart analysis.</Text></View><Pressable onPress={()=>setPairPickerOpen(false)} style={s.closeButton} accessibilityLabel="Close pair list"><Text style={s.closeText}>×</Text></Pressable></View>
@@ -324,18 +442,7 @@ export default function App() {
         </KeyboardAvoidingView></View>
       </Modal>
 
-      <Modal visible={showIntro} animationType="fade" onRequestClose={finishIntro}>
-        <View style={s.introPage}>
-          <View style={s.introTop}><View style={s.brandLine}><View style={s.brandMark}><Text style={s.brandMarkText}>B</Text></View><Text style={s.brand}>boma<Text style={{color:'#799170'}}>.</Text></Text></View><Pressable onPress={finishIntro}><Text style={s.skipText}>Skip</Text></Pressable></View>
-          <View style={s.introBody}>
-            <View style={s.introIllustration}>{introIndex===0?<MiniChart candles={candles} sample/>:introIndex===1?<View style={s.methodIllustration}><Text style={s.methodOption}>↗   Price action</Text><Text style={s.methodOption}>⌁   Day trading</Text><Text style={s.methodOption}>▤   1 hour</Text></View>:<View style={s.introLevels}><Text style={s.levelLine}>ENTRY AREA<Text style={s.levelValue}> Review the zone</Text></Text><Text style={s.levelLine}>STOP LOSS<Text style={s.levelValue}> Know the invalidation</Text></Text><Text style={s.levelLine}>TAKE PROFIT<Text style={s.levelValue}> Plan possible targets</Text></Text></View>}</View>
-            <Text style={s.introKicker}>{['A CALMER WAY TO READ THE CHART','SET THE CONTEXT','A PLAN, WITH CONTEXT'][introIndex]}</Text>
-            <Text style={s.introTitle}>{['A clearer read before the trade.','Choose how you want to trade.','Understand levels and risk.'][introIndex]}</Text>
-            <Text style={s.introCopy}>{['Bring a chart into focus. Boma organizes what’s visible into a plan you can review.','Choose a pair, timeframe, trading horizon, and analysis method before you start.','Review the directional read, entry, stop, target, and sizing. No analysis guarantees an outcome.'][introIndex]}</Text>
-          </View>
-          <View style={s.introFooter}><View style={s.introDots}>{[0,1,2].map(i=><Pressable accessibilityLabel={`Slide ${i+1}`} key={i} onPress={()=>setIntroIndex(i)} style={[s.introDot,i===introIndex&&s.introDotOn]}/>)}</View><Text style={s.introCount}>{String(introIndex+1).padStart(2,'0')} / 03</Text><View style={s.introNav}>{introIndex>0&&<Pressable onPress={()=>setIntroIndex(introIndex-1)} style={s.backIntro}><Text style={s.backIntroText}>Back</Text></Pressable>}<Button compact onPress={()=>introIndex===2?finishIntro():setIntroIndex(introIndex+1)}>{introIndex===2?'Start using Boma':'Next  →'}</Button></View></View>
-        </View>
-      </Modal>
+
     </SafeAreaView></SafeAreaProvider>
   );
 }
@@ -345,7 +452,7 @@ function Label({children,style}:{children:React.ReactNode;style?:any}) { return 
 function Button({children,onPress,disabled=false,compact=false,style}:{children:React.ReactNode;onPress:()=>void;disabled?:boolean;compact?:boolean;style?:any}) { return <Pressable onPress={onPress} disabled={disabled} style={({pressed})=>[s.button,compact&&s.buttonCompact,disabled&&s.buttonDisabled,pressed&&!disabled&&s.buttonPressed,style]}><Text style={s.buttonText}>{children}</Text></Pressable>; }
 function ChoiceRow({values,value,onChange,compact=false}:{values:string[];value:string;onChange:(value:string)=>void;compact?:boolean}) { return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRow}>{values.map(item=><Pressable key={item} onPress={()=>onChange(item)} style={[s.choice,compact&&s.choiceCompact,value===item&&s.choiceSelected]}><Text style={[s.choiceText,value===item&&s.choiceTextSelected]}>{item}</Text></Pressable>)}</ScrollView>; }
 function Field({label,value,onChangeText,keyboardType='default',trailing,placeholder,autoCapitalize='none',style}:{label:string;value:string;onChangeText:(value:string)=>void;keyboardType?:any;trailing?:string;placeholder?:string;autoCapitalize?:any;style?:any}) { return <View style={[s.fieldWrap,style]}><Text style={s.label}>{label}</Text><View style={s.fieldBox}><TextInput value={value} onChangeText={onChangeText} keyboardType={keyboardType} placeholder={placeholder} placeholderTextColor={C.faint} autoCapitalize={autoCapitalize} autoCorrect={false} style={s.fieldInput}/>{trailing&&<Text style={s.fieldTrailing}>{trailing}</Text>}</View></View>; }
-function AnalysisCard({data,pair,timeframe,onSave}:{data:Analysis;pair:string;timeframe:string;onSave:()=>void}) {
+function AnalysisCard({data,pair,timeframe,onSave,onTrade}:{data:Analysis;pair:string;timeframe:string;onSave:()=>void;onTrade:()=>void}) {
   const decision = data.tradeable_setup ? data.direction==='bullish'?'BUY':'SELL' : 'WAIT';
   const color = decision==='BUY'?C.greenText:decision==='SELL'?C.red:C.amber;
   return <Card style={s.resultCard}>
@@ -357,12 +464,13 @@ function AnalysisCard({data,pair,timeframe,onSave}:{data:Analysis;pair:string;ti
     <View style={s.reasonBox}><Text style={s.reasonIcon}>↗</Text><View style={{flex:1}}><Text style={s.reasonTitle}>Confirmation & invalidation</Text><Text style={s.reasonBody}>Confirm: {data.confirmation||'Wait for confirmation.'}</Text><Text style={s.reasonBody}>Invalidation: {data.invalidation||'Not readable'}</Text><Text style={s.reasonBody}>Next step: {data.final_instruction||'Wait for better confirmation.'}</Text></View></View>
     <Text style={s.cautionText}>{data.caution||'Educational market information only. Verify every level independently.'}</Text>
     <Button onPress={onSave} style={{marginTop:13}}>＋ Save plan to journal</Button>
-    <Text style={s.paperNote}>Review and paper tracking only on mobile. Trade decisions remain yours.</Text>
+    {data.tradeable_setup&&<Button onPress={onTrade} style={{marginTop:8,backgroundColor:C.darkGreen}}>↗ Review MT4 / MT5 ticket</Button>}
+    <Text style={s.paperNote}>MetaTrader tickets require your confirmation and a connected desktop bridge. Start with a demo account.</Text>
   </Card>;
 }
 function LevelCard({title,value,tone}:{title:string;value:string;tone?:'red'|'green'}) { return <View style={s.levelCard}><Text style={s.label}>{title}</Text><Text style={[s.levelCardValue,tone==='red'&&{color:C.red},tone==='green'&&{color:C.greenText}]} numberOfLines={2}>{value}</Text></View>; }
 function MiniChart({candles,sample=false}:{candles:Candle[];sample?:boolean}) {
-  const rows = sample ? Array.from({length:18},(_,i)=>({open:50+Math.sin(i*.75)*10,close:51+Math.sin(i*.75+.6)*12,high:66+Math.cos(i*.5)*2,low:34+Math.sin(i*.7)*2})) : candles.slice(-36);
+  const rows: Array<{time?:number;open:number;close:number;high:number;low:number}> = sample ? Array.from({length:18},(_,i)=>({open:50+Math.sin(i*.75)*10,close:51+Math.sin(i*.75+.6)*12,high:66+Math.cos(i*.5)*2,low:34+Math.sin(i*.7)*2})) : candles.slice(-36);
   const low = rows.length?Math.min(...rows.map(c=>c.low)):0, high=rows.length?Math.max(...rows.map(c=>c.high)):1, span=high-low||1;
   return <View style={s.chartBox}><View style={s.chartLabels}><Text style={s.chartPair}>MARKET STRUCTURE</Text><Text style={s.chartTime}>{sample?'BTC/USDT · 1H':'RECENT CANDLES'}</Text></View><View style={s.chartPlot}>{rows.map((c,index)=>{const rising=c.close>=c.open;const top=100-((Math.max(c.open,c.close)-low)/span)*100;const height=Math.max(3,(Math.abs(c.close-c.open)/span)*100);const wickTop=100-((c.high-low)/span)*100;const wickHeight=Math.max(3,((c.high-c.low)/span)*100);return <View key={`${c.time||index}`} style={s.candleSlot}><View style={[s.wick,{top:`${wickTop}%`,height:`${wickHeight}%`,backgroundColor:rising?'#83a17b':'#bf887b'}]}/><View style={[s.candleBody,{top:`${top}%`,height:`${height}%`,backgroundColor:rising?'#648260':'#ae6c5e'}]}/></View>;})}</View></View>;
 }
@@ -375,7 +483,7 @@ function JournalCard({item,onResult,onDelete,onEdit}:{item:JournalEntry;onResult
 function JournalLevel({label,value}:{label:string;value:string}) { return <View style={{flex:1}}><Text style={s.label}>{label}</Text><Text numberOfLines={1} style={s.journalLevelValue}>{value}</Text></View>; }
 
 const s = StyleSheet.create({
-  app:{flex:1,backgroundColor:C.paper},loadingPage:{flex:1,alignItems:'center',justifyContent:'center',gap:12,backgroundColor:C.paper},loadingText:{color:C.muted,fontSize:13},
+  app:{flex:1,backgroundColor:C.paper},loadingPage:{flex:1,alignItems:'center',justifyContent:'center',gap:12,backgroundColor:C.paper},
   header:{height:56,paddingHorizontal:20,flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:C.paper},brandLine:{flexDirection:'row',alignItems:'center',gap:8},brandMark:{width:30,height:30,borderRadius:8,backgroundColor:C.darkGreen,alignItems:'center',justifyContent:'center'},brandMarkText:{fontSize:19,fontWeight:'700',color:'#F5F5EF'},brand:{fontSize:21,fontWeight:'800',letterSpacing:-1,color:C.ink},settingsButton:{width:38,height:38,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:C.white,borderWidth:1,borderColor:C.line},settingsGlyph:{fontSize:18,color:C.green},
   scroll:{flex:1},content:{paddingHorizontal:18,paddingTop:16,paddingBottom:30},eyebrow:{flexDirection:'row',alignItems:'center',gap:7,marginBottom:12},eyebrowText:{color:C.muted,fontSize:9,fontWeight:'600',letterSpacing:1.1},statusDot:{width:6,height:6,borderRadius:3,marginLeft:'auto'},statusText:{fontSize:8,letterSpacing:.7,color:C.muted},hero:{color:C.ink,fontSize:35,lineHeight:39,fontWeight:'600',letterSpacing:-1.6},heroSub:{marginTop:8,marginBottom:19,color:C.muted,fontSize:13,lineHeight:20},pageTitle:{marginTop:12,color:C.ink,fontSize:32,fontWeight:'600',letterSpacing:-1.1},
   segmented:{height:42,flexDirection:'row',padding:3,marginBottom:14,borderRadius:8,backgroundColor:'#E9ECE6'},segment:{flex:1,alignItems:'center',justifyContent:'center',borderRadius:6},segmentActive:{backgroundColor:C.white,shadowColor:'#273428',shadowOpacity:.07,shadowRadius:5,shadowOffset:{width:0,height:2},elevation:2},segmentText:{fontSize:11,color:C.muted},segmentTextActive:{fontWeight:'600',color:C.ink},card:{backgroundColor:C.white,borderWidth:1,borderColor:C.line,borderRadius:11,padding:15,marginBottom:13,shadowColor:'#263529',shadowOpacity:.025,shadowRadius:8,shadowOffset:{width:0,height:2},elevation:1},inputCard:{padding:14},label:{color:C.muted,fontSize:8,fontWeight:'600',letterSpacing:.8},
@@ -390,4 +498,8 @@ const s = StyleSheet.create({
   introPage:{flex:1,paddingHorizontal:23,paddingTop:NativeStatusBar.currentHeight||18,paddingBottom:Platform.OS==='ios'?30:18,backgroundColor:C.paper},introTop:{height:52,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},skipText:{color:C.muted,fontSize:11},introBody:{flex:1,justifyContent:'center',paddingBottom:10},introIllustration:{height:220,justifyContent:'center',marginBottom:25,padding:13,borderWidth:1,borderColor:C.line,borderRadius:10,backgroundColor:C.white},introKicker:{color:C.greenText,fontSize:8,fontWeight:'700',letterSpacing:1},introTitle:{marginTop:12,color:C.ink,fontSize:34,lineHeight:39,fontWeight:'600',letterSpacing:-1.4},introCopy:{marginTop:12,maxWidth:360,color:C.muted,fontSize:13,lineHeight:21},introFooter:{minHeight:52,paddingTop:12,flexDirection:'row',alignItems:'center',borderTopWidth:1,borderTopColor:C.line},introDots:{flexDirection:'row',alignItems:'center',gap:6},introDot:{width:7,height:7,borderRadius:4,backgroundColor:'#D9DFD6'},introDotOn:{width:21,backgroundColor:'#698664'},introCount:{marginLeft:'auto',marginRight:13,color:C.muted,fontSize:9},introNav:{flexDirection:'row',alignItems:'center',gap:10},backIntro:{padding:8},backIntroText:{color:C.muted,fontSize:10},methodIllustration:{gap:12,paddingHorizontal:20},methodOption:{width:185,padding:11,borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:C.card,color:C.muted,fontSize:11},introLevels:{gap:10,padding:13},levelLine:{padding:12,borderWidth:1,borderColor:C.line,borderRadius:6,color:C.muted,fontSize:8,fontWeight:'600',letterSpacing:.6},levelValue:{color:C.ink,fontSize:10,fontWeight:'500',letterSpacing:0},
   pairSelectTrigger:{minHeight:58,marginTop:8,paddingHorizontal:9,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderWidth:1,borderColor:C.line,borderRadius:7,backgroundColor:'#FAFBF9'},pairSelectLeading:{flexDirection:'row',alignItems:'center',gap:10},pairSelectIcon:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:C.greenSoft},pairSelectIconText:{color:C.greenText,fontSize:12,fontWeight:'700'},pairSelectName:{color:C.ink,fontSize:12,fontWeight:'600'},pairSelectMarket:{marginTop:3,color:C.muted,fontSize:9},pairSelectChevron:{paddingHorizontal:7,color:C.muted,fontSize:17},
   pairPickerSheet:{maxHeight:'82%',paddingHorizontal:20,paddingTop:10,paddingBottom:Platform.OS==='ios'?32:20,borderTopLeftRadius:19,borderTopRightRadius:19,backgroundColor:C.white},pairPickerList:{flexShrink:1,marginTop:12},pairOption:{minHeight:65,flexDirection:'row',alignItems:'center',gap:10,paddingVertical:8,borderBottomWidth:1,borderBottomColor:C.line},pairOptionSelected:{backgroundColor:'#F8FAF7'},pairOptionIcon:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:C.greenSoft},pairOptionIconText:{color:C.greenText,fontSize:11,fontWeight:'700'},pairOptionCopy:{flex:1},pairOptionName:{color:C.ink,fontSize:12,fontWeight:'600'},pairOptionMarket:{marginTop:3,color:C.muted,fontSize:9},pairOptionType:{color:C.faint,fontSize:8,fontWeight:'600',letterSpacing:.4},pairOptionCheck:{width:18,color:C.greenText,fontSize:13,fontWeight:'700',textAlign:'right'},
+  loadingLockup:{alignItems:'center'},loadingMark:{width:40,height:40,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:C.darkGreen},loadingMarkText:{color:'#F5F5EF',fontSize:24,fontWeight:'600'},loadingBrand:{marginTop:9,color:C.ink,fontSize:22,fontWeight:'800',letterSpacing:-1},loadingText:{marginTop:23,color:C.muted,fontSize:10},loadingTrack:{width:88,height:2,overflow:'hidden',marginTop:10,backgroundColor:'#DFE5DC'},loadingBar:{width:35,height:2,backgroundColor:C.green},
+  analysisSheet:{width:'100%',maxHeight:'92%',paddingHorizontal:16,paddingTop:10,paddingBottom:Platform.OS==='ios'?30:18,borderTopLeftRadius:19,borderTopRightRadius:19,backgroundColor:C.white},analysisSheetScroll:{flexShrink:1,marginTop:8},analysisSheetContent:{paddingBottom:12},sheetActions:{flexDirection:'row',alignItems:'center',gap:8},backSheetButton:{paddingHorizontal:9,paddingVertical:7},backSheetText:{color:C.greenText,fontSize:10,fontWeight:'600'},
+  analysisLoading:{minHeight:135,alignItems:'center',justifyContent:'center',gap:12,padding:18},
+  ticketForm:{paddingBottom:10},ticketIntro:{color:C.muted,fontSize:10,lineHeight:16},ticketFieldsRow:{flexDirection:'row',gap:8},targetOptions:{flexDirection:'row',gap:7,marginTop:8},targetOption:{flex:1,minHeight:35,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:C.white},targetOptionSelected:{borderColor:'#C8D8C3',backgroundColor:C.greenSoft},targetOptionDisabled:{opacity:.35},targetOptionText:{color:C.muted,fontSize:9},targetOptionTextSelected:{color:C.green,fontWeight:'600'},ticketConfirm:{flexDirection:'row',alignItems:'flex-start',gap:9,marginTop:13,padding:10,borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:C.card},ticketCheck:{width:17,height:17,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.line,borderRadius:4,backgroundColor:C.white},ticketCheckOn:{borderColor:C.green,backgroundColor:C.green},ticketCheckMark:{color:C.white,fontSize:11,fontWeight:'700',lineHeight:14},ticketConfirmText:{flex:1,color:C.ink,fontSize:9,lineHeight:14},ticketStatus:{marginTop:11,padding:9,borderWidth:1,borderColor:C.line,borderRadius:5,backgroundColor:C.card,color:C.muted,fontSize:9,lineHeight:14},ticketFootnote:{marginTop:9,color:C.faint,fontSize:8,lineHeight:13},
 });

@@ -8,6 +8,8 @@ const riskModal = document.querySelector('#risk-modal');
 const tradeModal = document.querySelector('#trade-modal');
 const pairPickerModal = document.querySelector('#pair-picker-modal');
 const pairPickerTrigger = document.querySelector('#pair-picker-trigger');
+const analysisSheetBackdrop = document.querySelector('#analysis-sheet-backdrop');
+const analysisProgressModal = document.querySelector('#analysis-progress-modal');
 const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
@@ -19,7 +21,7 @@ function closeSplash() {
   window.setTimeout(() => splashScreen?.remove(), 280);
 }
 
-window.setTimeout(closeSplash, 650);
+window.setTimeout(closeSplash, 1260);
 const chartEntries = [];
 let nextChartId = 0;
 let toastTimer;
@@ -75,6 +77,51 @@ function updatePairPicker() {
     option.setAttribute('aria-pressed', String(selected));
   });
 }
+
+function openMobileAnalysisSheet() {
+  if (!window.matchMedia('(max-width: 900px)').matches) return;
+  const result = document.querySelector('#analysis-result');
+  document.body.classList.add('analysis-sheet-open');
+  analysisSheetBackdrop.classList.remove('hidden');
+  result.setAttribute('role', 'dialog');
+  result.setAttribute('aria-modal', 'true');
+  result.setAttribute('aria-labelledby', 'insight-title');
+  requestAnimationFrame(() => document.querySelector('#close-analysis-sheet').focus({ preventScroll: true }));
+}
+
+function closeMobileAnalysisSheet() {
+  document.body.classList.remove('analysis-sheet-open');
+  analysisSheetBackdrop.classList.add('hidden');
+  const result = document.querySelector('#analysis-result');
+  result.removeAttribute('role');
+  result.removeAttribute('aria-modal');
+  result.removeAttribute('aria-labelledby');
+}
+
+function openMobileAnalysisProgress() {
+  if (!window.matchMedia('(max-width: 900px)').matches) return;
+  document.body.classList.add('analysis-progress-open');
+  analysisProgressModal.classList.remove('hidden');
+  analysisProgressModal.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => analysisProgressModal.classList.add('is-open'));
+}
+
+function closeMobileAnalysisProgress() {
+  document.body.classList.remove('analysis-progress-open');
+  analysisProgressModal.classList.remove('is-open');
+  analysisProgressModal.setAttribute('aria-hidden', 'true');
+  analysisProgressModal.classList.add('hidden');
+}
+
+analysisSheetBackdrop.addEventListener('click', closeMobileAnalysisSheet);
+document.querySelector('#close-analysis-sheet').addEventListener('click', closeMobileAnalysisSheet);
+document.querySelector('.analysis-progress-backdrop').addEventListener('click', closeMobileAnalysisProgress);
+window.addEventListener('resize', () => {
+  if (!window.matchMedia('(max-width: 900px)').matches) {
+    closeMobileAnalysisSheet();
+    closeMobileAnalysisProgress();
+  }
+});
 
 function openPairPicker() {
   clearTimeout(pairPickerCloseTimer);
@@ -329,6 +376,7 @@ async function loadLiveCandles() {
 }
 
 function setInputMode(mode, load = true) {
+  closeMobileAnalysisSheet();
   const nextMode = mode === 'live' ? 'live' : 'screenshot';
   if (loadedLiveInstrument !== pairSelect.value) {
     liveCandles = [];
@@ -460,6 +508,7 @@ function setText(selector, value, fallback = '—') {
 }
 
 function renderAnalysis(data) {
+  closeMobileAnalysisProgress();
   currentAnalysis = data;
   const symbol = { 'EUR/USD': '€', 'GBP/USD': '£', 'USD/JPY': '¥', 'XAU/USD': 'Au', 'BTC/USD': '₿', 'BTC/USDT': '₿' }[data.instrument_selected] || '•';
   setText('#pair-symbol', symbol);
@@ -524,6 +573,7 @@ function renderAnalysis(data) {
   document.querySelector('#empty-preview').classList.add('hidden');
   document.querySelector('#analysis-result').classList.remove('hidden');
   document.querySelector('#analysis-result').scrollTop = 0;
+  openMobileAnalysisSheet();
 }
 
 function numericLevel(value) {
@@ -532,6 +582,7 @@ function numericLevel(value) {
 
 function openTradeTicket() {
   if (!currentAnalysis?.tradeable_setup) return;
+  closeMobileAnalysisSheet();
   const data = currentAnalysis;
   const entryLow = numericLevel(data.entry_low);
   const entryHigh = numericLevel(data.entry_high);
@@ -643,6 +694,7 @@ analyzeButton.addEventListener('click', async () => {
   if (analysisPending || analyzeButton.disabled) return;
   if (inputMode === 'live') {
     analysisPending = true;
+    openMobileAnalysisProgress();
     updateChartControls();
     const analyzeLabel = analyzeButton.querySelector('span:first-child');
     const analysisStartedAt = Date.now();
@@ -666,6 +718,7 @@ analyzeButton.addEventListener('click', async () => {
       renderAnalysis(payload.analysis);
       showToast(`Live ${pairSelect.value} analysis is ready. Verify the levels on your broker or exchange.`);
     } catch (error) {
+      closeMobileAnalysisProgress();
       showToast(error.message || `Could not analyze live ${pairSelect.value} candles.`);
     } finally {
       clearInterval(progressTimer);
@@ -688,6 +741,7 @@ analyzeButton.addEventListener('click', async () => {
   form.append('stop_distance', document.querySelector('#stop-distance').value);
   form.append('pip_value', document.querySelector('#pip-value').value);
   analysisPending = true;
+  openMobileAnalysisProgress();
   updateChartControls();
   const analyzeLabel = analyzeButton.querySelector('span:first-child');
   const analysisStartedAt = Date.now();
@@ -709,6 +763,7 @@ analyzeButton.addEventListener('click', async () => {
     renderAnalysis(payload.analysis);
     showToast('Chart analysis is ready. Review the levels before trading.');
   } catch (error) {
+    closeMobileAnalysisProgress();
     showToast(error.message || 'Could not reach Boma. Check that the server is running.');
   } finally {
     clearInterval(progressTimer);
@@ -839,6 +894,8 @@ function closeRiskModal() {
 }
 document.querySelectorAll('[data-close-risk]').forEach(button => button.addEventListener('click', closeRiskModal));
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && document.body.classList.contains('analysis-sheet-open')) closeMobileAnalysisSheet();
+  if (event.key === 'Escape' && document.body.classList.contains('analysis-progress-open')) closeMobileAnalysisProgress();
   if (pairPickerModal && !pairPickerModal.classList.contains('hidden')) {
     if (event.key === 'Escape') closePairPicker();
     if (event.key === 'Tab') {

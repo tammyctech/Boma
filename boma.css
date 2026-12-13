@@ -221,3 +221,37 @@
 @media (prefers-reduced-motion: reduce) {
   .pair-picker-modal, .pair-picker-sheet, .pair-picker-trigger { transition: none; }
 }
+
+/* Analysis becomes a dismissible bottom sheet on narrow webviews. */
+.analysis-sheet-backdrop { position: fixed; z-index: 38; inset: 0; border: 0; background: #18221b80; }
+.analysis-sheet-handle { display: none; }
+@media (max-width: 900px) {
+  body.analysis-sheet-open { overflow: hidden; }
+  body.analysis-sheet-open .analysis-sheet-backdrop { display: block; }
+  body.analysis-sheet-open #analysis-result { position: fixed; z-index: 39; right: 0; bottom: 0; left: 0; width: min(100%, 760px); max-height: min(88dvh, 820px); margin: 0 auto; padding: 10px 16px calc(22px + env(safe-area-inset-bottom)); border: 1px solid var(--line); border-bottom: 0; border-radius: 17px 17px 0 0; background: var(--surface); box-shadow: 0 -12px 48px #18231b24; animation: analysis-sheet-enter .32s cubic-bezier(.2,.7,.2,1) both; }
+  .analysis-sheet-handle { position: sticky; z-index: 1; top: -10px; display: flex; height: 29px; align-items: flex-start; justify-content: center; margin: -10px -16px 9px; padding-top: 9px; background: var(--surface); }
+  .analysis-sheet-handle > span { width: 38px; height: 4px; border-radius: 4px; background: var(--line-strong); }
+  .analysis-sheet-handle > button { position: absolute; top: 8px; right: 13px; display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-soft); color: var(--muted); font-size: 18px; cursor: pointer; }
+  #analysis-result .result-context { padding-top: 2px; }
+  @keyframes analysis-sheet-enter { from { opacity: .7; transform: translateY(36px); } to { opacity: 1; transform: translateY(0); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.analysis-sheet-open #analysis-result { animation: none; }
+}
+
+.analysis-progress-modal { position: fixed; z-index: 38; inset: 0; display: flex; align-items: flex-end; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+.analysis-progress-modal.is-open { opacity: 1; pointer-events: auto; }
+.analysis-progress-backdrop { position: absolute; inset: 0; border: 0; background: #18221b80; }
+.analysis-progress-sheet { position: relative; display: grid; width: min(100%, 760px); justify-items: center; padding: 10px 22px calc(28px + env(safe-area-inset-bottom)); border: 1px solid var(--line); border-bottom: 0; border-radius: 17px 17px 0 0; background: var(--surface); box-shadow: 0 -12px 48px #18231b24; animation: analysis-sheet-enter .32s cubic-bezier(.2,.7,.2,1) both; }
+.analysis-progress-sheet > b { margin-top: 16px; color: var(--ink); font: 600 15px var(--display); }
+.analysis-progress-sheet > p { max-width: 360px; margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; text-align: center; }
+.analysis-progress-mark { display: grid; width: 38px; height: 38px; margin-top: 12px; place-items: center; border-radius: 50%; background: var(--green-soft); }
+.analysis-progress-mark i { width: 16px; height: 16px; border: 2px solid #c8d8c3; border-top-color: var(--green); border-radius: 50%; animation: analysis-spin .8s linear infinite; }
+@keyframes analysis-spin { to { transform: rotate(360deg); } }
+@media (max-width: 900px) {
+  body.analysis-progress-open { overflow: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .analysis-progress-modal, .analysis-progress-sheet { transition: none; animation: none; }
+  .analysis-progress-mark i { animation-duration: 2.5s; }
+}
