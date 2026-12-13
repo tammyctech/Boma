@@ -6,6 +6,8 @@ const apiStatus = document.querySelector('#api-status');
 const journalModal = document.querySelector('#journal-modal');
 const riskModal = document.querySelector('#risk-modal');
 const tradeModal = document.querySelector('#trade-modal');
+const pairPickerModal = document.querySelector('#pair-picker-modal');
+const pairPickerTrigger = document.querySelector('#pair-picker-trigger');
 const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
@@ -39,6 +41,7 @@ let healthChecked = false;
 let serverReachable = false;
 let screenshotSizingDefaults = null;
 let journalEntries = readJournal();
+let pairPickerCloseTimer;
 
 function showToast(message) {
   toast.textContent = message;
@@ -50,6 +53,66 @@ function showToast(message) {
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 }
+
+const pairDetails = {
+  'EUR/USD': { icon: '€', market: 'Forex · Major' },
+  'GBP/USD': { icon: '£', market: 'Forex · Major' },
+  'USD/JPY': { icon: '¥', market: 'Forex · Major' },
+  'XAU/USD': { icon: 'Au', market: 'Metal · Gold spot' },
+  'BTC/USD': { icon: '₿', market: 'Crypto · Bitcoin' },
+  'BTC/USDT': { icon: '₿', market: 'Crypto · Bitcoin spot' },
+};
+
+function updatePairPicker() {
+  const pair = pairSelect.value;
+  const detail = pairDetails[pair];
+  document.querySelector('#pair-picker-current').textContent = pair === 'XAU/USD' ? 'GOLD / USD' : pair.replace('/', ' / ');
+  document.querySelector('#pair-picker-icon').textContent = detail?.icon || '◈';
+  document.querySelector('#pair-picker-market').textContent = detail?.market || 'Market';
+  document.querySelectorAll('[data-pair-value]').forEach(option => {
+    const selected = option.dataset.pairValue === pair;
+    option.classList.toggle('selected', selected);
+    option.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+function openPairPicker() {
+  clearTimeout(pairPickerCloseTimer);
+  pairPickerModal.classList.remove('is-closing');
+  pairPickerModal.classList.remove('hidden');
+  pairPickerModal.setAttribute('aria-hidden', 'false');
+  pairPickerTrigger.setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => pairPickerModal.classList.add('is-open'));
+  pairPickerModal.querySelector(`[data-pair-value="${CSS.escape(pairSelect.value)}"]`)?.focus({ preventScroll: true });
+}
+
+function closePairPicker() {
+  if (pairPickerModal.classList.contains('hidden')) return;
+  pairPickerModal.classList.remove('is-open');
+  pairPickerModal.classList.add('is-closing');
+  pairPickerModal.setAttribute('aria-hidden', 'true');
+  pairPickerTrigger.setAttribute('aria-expanded', 'false');
+  pairPickerCloseTimer = window.setTimeout(() => {
+    pairPickerModal.classList.add('hidden');
+    pairPickerModal.classList.remove('is-closing');
+    pairPickerTrigger.focus({ preventScroll: true });
+  }, 220);
+}
+
+pairPickerTrigger.addEventListener('click', openPairPicker);
+document.querySelectorAll('[data-close-pair-picker]').forEach(button => button.addEventListener('click', closePairPicker));
+document.querySelector('#pair-picker-list').addEventListener('click', event => {
+  const option = event.target.closest('[data-pair-value]');
+  if (!option) return;
+  const nextPair = option.dataset.pairValue;
+  if (nextPair !== pairSelect.value) {
+    pairSelect.value = nextPair;
+    pairSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  updatePairPicker();
+  closePairPicker();
+});
+updatePairPicker();
 
 function updateChartControls() {
   const entry = chartEntries[0];
@@ -354,7 +417,10 @@ addChartCard('1H');
 
 document.querySelector('#live-mode-tab').addEventListener('click', () => setInputMode('live'));
 document.querySelector('#screenshot-mode-tab').addEventListener('click', () => setInputMode('screenshot'));
-pairSelect.addEventListener('change', () => setInputMode('live'));
+pairSelect.addEventListener('change', () => {
+  updatePairPicker();
+  setInputMode('live');
+});
 document.querySelector('#live-timeframe').addEventListener('change', () => {
   liveCandles = [];
   currentAnalysis = null;
@@ -773,6 +839,16 @@ function closeRiskModal() {
 }
 document.querySelectorAll('[data-close-risk]').forEach(button => button.addEventListener('click', closeRiskModal));
 document.addEventListener('keydown', event => {
+  if (pairPickerModal && !pairPickerModal.classList.contains('hidden')) {
+    if (event.key === 'Escape') closePairPicker();
+    if (event.key === 'Tab') {
+      const focusable = [...pairPickerModal.querySelectorAll('button:not(:disabled):not(.pair-picker-backdrop)')];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
+  }
   if (event.key === 'Escape' && !journalModal.classList.contains('hidden')) closeJournalModal();
   if (event.key === 'Escape' && !riskModal.classList.contains('hidden')) closeRiskModal();
   if (event.key === 'Escape' && !tradeModal.classList.contains('hidden')) closeTradeModal();
