@@ -12,9 +12,16 @@ const horizonPickerModal = document.querySelector('#horizon-picker-modal');
 const horizonPickerTrigger = document.querySelector('#horizon-picker-trigger');
 const analysisSheetBackdrop = document.querySelector('#analysis-sheet-backdrop');
 const analysisProgressModal = document.querySelector('#analysis-progress-modal');
+const analysisMore = document.querySelector('#analysis-more');
 const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
+
+const compactAnalysisQuery = window.matchMedia('(max-width: 900px)');
+if (analysisMore) {
+  analysisMore.open = !compactAnalysisQuery.matches;
+  compactAnalysisQuery.addEventListener('change', event => { analysisMore.open = !event.matches; });
+}
 
 function closeSplash() {
   splashScreen?.classList.add('is-leaving');
@@ -585,7 +592,7 @@ function renderAnalysis(data) {
   setText('#risk-level', `Risk level: ${data.risk_level || 'Unassessed'}`);
   setText('#confirmation', `Confirm: ${data.confirmation}`);
   setText('#invalidation', `Invalidation: ${data.invalidation}`);
-  setText('#final-instruction', fullyVerified ? `Next step: ${data.final_instruction || 'Wait for candle close confirmation.'}` : 'Next step: NO TRADE. WAIT FOR BETTER CONFIRMATION.');
+  setText('#final-instruction', fullyVerified ? (data.final_instruction || 'Wait for candle close confirmation.') : 'NO TRADE. WAIT FOR BETTER CONFIRMATION.');
   const caution = data.data_source
     ? `${data.tradeability_reason} ${data.caution || ''}`
     : fullyVerified ? data.tradeability_reason : `${data.tradeability_reason} ${data.caution || ''}`;
