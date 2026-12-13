@@ -203,9 +203,16 @@ void ExecuteTicket(string &fields[])
       return;
      }
    MqlTick tick;
-   if(!SymbolInfoTick(symbol,tick) || tick.ask<=0 || tick.bid<=0 || TimeCurrent()-tick.time>30)
+   ResetLastError();
+   if(!SymbolInfoTick(symbol,tick) || tick.ask<=0 || tick.bid<=0)
      {
-      Reject(id,"No fresh broker quote is available for "+symbol);
+      Reject(id,"MT5 has no usable bid/ask quote for "+symbol+". Open the symbol in Market Watch and check that its market is open and receiving prices. Error "+IntegerToString(GetLastError())+".");
+      return;
+     }
+   long quoteAge=(long)TimeCurrent()-(long)tick.time;
+   if(quoteAge>30)
+     {
+      Reject(id,"The broker quote for "+symbol+" is stale (last tick "+TimeToString(tick.time,TIME_DATE|TIME_SECONDS)+", "+IntegerToString((int)quoteAge)+" seconds ago). Check that the market is open and MT5 is receiving prices in Market Watch.");
       return;
      }
    bool buy=(side=="BUY");
