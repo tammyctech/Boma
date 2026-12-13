@@ -314,7 +314,7 @@ function drawLiveChart() {
   const padding = (maxPrice - minPrice || maxPrice * 0.001) * 0.08;
   const high = maxPrice + padding, low = minPrice - padding;
   const y = price => top + (high - price) / (high - low) * plotHeight;
-  context.font = '9px DM Mono, monospace';
+  context.font = '12px DM Mono, monospace';
   context.textBaseline = 'middle';
   context.strokeStyle = '#edf0eb';
   context.fillStyle = '#788479';
