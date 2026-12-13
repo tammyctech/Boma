@@ -187,6 +187,7 @@
 .pair-state-source { display: none !important; }
 .pair-picker-trigger { display: flex; min-width: 0; min-height: 42px; align-items: center; gap: 9px; padding: 5px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; transition: border-color .16s, background .16s; }
 .pair-picker-trigger:hover { border-color: #aab9a6; background: #fcfdfa; }
+.horizon-picker-trigger { width: 100%; min-height: 36px; justify-content: space-between; }
 .pair-picker-icon { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border-radius: 6px; background: var(--green-soft); color: var(--green); font: 600 14px var(--mono); }
 .pair-picker-current { display: grid; min-width: 0; flex: 1; gap: 1px; }
 .pair-picker-current b { overflow: hidden; font: 600 13px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
@@ -213,6 +214,12 @@
 .pair-option-type { color: var(--quiet); font: 500 10px var(--mono); letter-spacing: .5px; }
 .pair-option-check { color: var(--green); font-size: 14px; opacity: 0; }
 .pair-option.selected .pair-option-check { opacity: 1; }
+.horizon-picker-sheet { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+.horizon-option-list { display: grid; }
+.horizon-option { display: flex; min-height: 58px; align-items: center; justify-content: space-between; padding: 8px 5px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: 500 15px var(--sans); text-align: left; cursor: pointer; }
+.horizon-option:hover, .horizon-option:focus-visible, .horizon-option.selected { background: var(--surface-soft); }
+.horizon-option > span { color: var(--green); opacity: 0; }
+.horizon-option.selected > span { opacity: 1; }
 @media (max-width: 600px) {
   .pair-picker-sheet { padding-right: 16px; padding-left: 16px; }
   .pair-option { gap: 8px; }

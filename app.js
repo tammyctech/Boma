@@ -9,6 +9,8 @@ const tradeModal = document.querySelector('#trade-modal');
 const accountModal = document.querySelector('#account-modal');
 const pairPickerModal = document.querySelector('#pair-picker-modal');
 const pairPickerTrigger = document.querySelector('#pair-picker-trigger');
+const horizonPickerModal = document.querySelector('#horizon-picker-modal');
+const horizonPickerTrigger = document.querySelector('#horizon-picker-trigger');
 const analysisSheetBackdrop = document.querySelector('#analysis-sheet-backdrop');
 const analysisProgressModal = document.querySelector('#analysis-progress-modal');
 const splashScreen = document.querySelector('#splash-screen');
@@ -45,6 +47,7 @@ let serverReachable = false;
 let screenshotSizingDefaults = null;
 let journalEntries = readJournal();
 let pairPickerCloseTimer;
+let horizonPickerCloseTimer;
 let accountMode = 'login';
 let signedInUser = null;
 let pairedDevices = [];
@@ -210,6 +213,40 @@ function closePairPicker() {
   }, 220);
 }
 
+function updateHorizonPicker() {
+  const selected = document.querySelector('#trading-style').value;
+  document.querySelector('#trading-style-current').textContent = selected || 'Choose horizon';
+  horizonPickerTrigger.setAttribute('aria-expanded', String(!horizonPickerModal.classList.contains('hidden')));
+  document.querySelectorAll('[data-horizon-value]').forEach(option => {
+    option.classList.toggle('selected', option.dataset.horizonValue === selected);
+    option.setAttribute('aria-pressed', String(option.dataset.horizonValue === selected));
+  });
+}
+
+function openHorizonPicker() {
+  clearTimeout(horizonPickerCloseTimer);
+  horizonPickerModal.classList.remove('is-closing', 'hidden');
+  horizonPickerModal.setAttribute('aria-hidden', 'false');
+  updateHorizonPicker();
+  requestAnimationFrame(() => horizonPickerModal.classList.add('is-open'));
+  const selected = document.querySelector('#trading-style').value;
+  const options = [...horizonPickerModal.querySelectorAll('[data-horizon-value]')];
+  (options.find(option => option.dataset.horizonValue === selected) || options[0])?.focus({preventScroll:true});
+}
+
+function closeHorizonPicker() {
+  if (horizonPickerModal.classList.contains('hidden')) return;
+  horizonPickerModal.classList.remove('is-open');
+  horizonPickerModal.classList.add('is-closing');
+  horizonPickerModal.setAttribute('aria-hidden', 'true');
+  horizonPickerTrigger.setAttribute('aria-expanded', 'false');
+  horizonPickerCloseTimer = window.setTimeout(() => {
+    horizonPickerModal.classList.add('hidden');
+    horizonPickerModal.classList.remove('is-closing');
+    horizonPickerTrigger.focus({preventScroll:true});
+  }, 220);
+}
+
 pairPickerTrigger.addEventListener('click', openPairPicker);
 document.querySelectorAll('[data-close-pair-picker]').forEach(button => button.addEventListener('click', closePairPicker));
 document.querySelector('#pair-picker-list').addEventListener('click', event => {
@@ -224,6 +261,18 @@ document.querySelector('#pair-picker-list').addEventListener('click', event => {
   closePairPicker();
 });
 updatePairPicker();
+updateHorizonPicker();
+horizonPickerTrigger.addEventListener('click', openHorizonPicker);
+document.querySelectorAll('[data-close-horizon-picker]').forEach(button => button.addEventListener('click', closeHorizonPicker));
+document.querySelector('#horizon-option-list').addEventListener('click', event => {
+  const option = event.target.closest('[data-horizon-value]');
+  if (!option) return;
+  const select = document.querySelector('#trading-style');
+  select.value = option.dataset.horizonValue;
+  select.dispatchEvent(new Event('change', {bubbles:true}));
+  updateHorizonPicker();
+  closeHorizonPicker();
+});
 
 function updateChartControls() {
   const entry = chartEntries[0];
@@ -252,9 +301,7 @@ function updateChartControls() {
   document.querySelector('#trading-style-field').classList.remove('hidden');
   document.querySelector('#analysis-method-field').classList.toggle('hidden', liveMode);
   document.querySelector('#live-method-note').classList.toggle('hidden', !liveMode);
-  if (liveMode) document.querySelector('#live-method-note').textContent = isBtcUsdt
-    ? 'Live analysis uses Binance Spot candles with EMA trend, RSI, and recent swing structure.'
-    : 'Live analysis uses an indicative MT5 feed with EMA trend, RSI, and swing structure. Quotes can differ from your broker.';
+  if (liveMode) document.querySelector('#live-method-note').textContent = 'EMA · RSI · market structure';
   document.querySelector('#pip-value-field').classList.toggle('hidden', liveMode && isBtcUsdt);
   document.querySelector('#risk-description').textContent = liveMode
     ? isBtcUsdt ? 'Estimate BTC quantity from your USD risk amount and the entry-to-stop gap.' : 'Estimate lots using the pip value you enter; contract specifications vary by broker.'
@@ -531,7 +578,7 @@ addChartCard('1H');
 
 document.querySelector('#live-mode-tab').addEventListener('click', () => setInputMode('live'));
 document.querySelector('#screenshot-mode-tab').addEventListener('click', () => setInputMode('screenshot'));
-document.querySelector('#trading-style').addEventListener('change', updateChartControls);
+document.querySelector('#trading-style').addEventListener('change', () => { updateHorizonPicker(); updateChartControls(); });
 pairSelect.addEventListener('change', () => {
   updatePairPicker();
   setInputMode('live');
@@ -1049,6 +1096,16 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Tab') {
       const focusable = [...pairPickerModal.querySelectorAll('button:not(:disabled):not(.pair-picker-backdrop)')];
       const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
+  }
+  if (horizonPickerModal && !horizonPickerModal.classList.contains('hidden')) {
+    if (event.key === 'Escape') closeHorizonPicker();
+    if (event.key === 'Tab') {
+      const focusable = [...horizonPickerModal.querySelectorAll('button:not(:disabled)')];
+      const first = focusable[1];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
