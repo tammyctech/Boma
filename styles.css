@@ -189,6 +189,22 @@ a { color: inherit; }
 .risk-callout b { color: var(--ink-soft); }
 .analysis-risk b { color: #6e5a34; }
 .sizing-panel, .checklist-panel { min-height: 0; }
+.result-pair div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; }
+.result-pair b { flex: 0 0 100%; }
+.result-pair small { max-width: 100%; }
+.analysis-result { display: flex; flex-direction: column; gap: 12px; }
+.analysis-result > .result-context, .analysis-result > .signal-card, .analysis-result > .levels-grid,
+.analysis-result > .rr-row, .analysis-result > .reasoning, .analysis-result > .journal-save,
+.analysis-result > .trade-submit, .analysis-result > .analysis-risk { margin: 0; }
+.signal-card { padding: 16px; border: 1px solid var(--line); border-left: 3px solid #87a07f; border-radius: 7px; background: var(--surface); }
+.signal-main { margin-top: 10px; }
+.signal-note { line-height: 1.6; }
+.levels-grid { gap: 8px; margin-bottom: 0; border: 0; }
+.level { min-height: 78px; gap: 7px; padding: 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); }
+.level + .level { border-left: 1px solid var(--line); }
+.reasoning { gap: 10px; margin-top: 0; padding: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.reasoning p { line-height: 1.6; }
+.reason-icon { margin-top: 2px; }
 .panel-description { margin: -7px 0 16px; color: var(--muted); font-size: 12.74px; line-height: 1.6; }
 .calc-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .calc-inputs label { display: grid; min-width: 0; gap: 6px; }
