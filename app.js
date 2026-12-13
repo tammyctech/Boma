@@ -320,7 +320,7 @@ function drawLiveChart() {
   const padding = (maxPrice - minPrice || maxPrice * 0.001) * 0.08;
   const high = maxPrice + padding, low = minPrice - padding;
   const y = price => top + (high - price) / (high - low) * plotHeight;
-  context.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  context.font = '11.76px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   context.textBaseline = 'middle';
   context.strokeStyle = '#edf0eb';
   context.fillStyle = '#788479';
