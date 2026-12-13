@@ -215,12 +215,14 @@ void ExecuteTicket(string &fields[])
       return;
      }
    double point=SymbolInfoDouble(symbol,SYMBOL_POINT), tickSize=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
-   double tickValue=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE);
    double minLot=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN), maxLot=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX), lotStep=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
    int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
-   if(point<=0 || tickSize<=0 || tickValue<=0 || lotStep<=0)
+   if(point<=0 || tickSize<=0 || minLot<=0 || maxLot<minLot || lotStep<=0)
      {
-      Reject(id,"MT5 returned invalid contract specifications for "+symbol);
+      string details="point="+DoubleToString(point,10)+", tick size="+DoubleToString(tickSize,10)+
+         ", volume min="+DoubleToString(minLot,8)+", volume max="+DoubleToString(maxLot,8)+
+         ", volume step="+DoubleToString(lotStep,8);
+      Reject(id,"MT5 returned incomplete contract specifications for "+symbol+" ("+details+"). Refresh the symbol in Market Watch and check its Specification.");
       return;
      }
    double lots=MathFloor(requestedLots/lotStep+1e-9)*lotStep;
