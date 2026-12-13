@@ -19,7 +19,7 @@
 #live-feed-status { color: var(--green); }
 .live-method-note { margin-top: 7px; color: var(--muted); font-size: 8px; line-height: 1.5; }
 
-.chart-input-card { padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); }
+.chart-input-card { padding: 5px 0 0; border: 0; border-radius: 0; background: transparent; }
 .chart-card-head { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 8px; margin-bottom: 8px; }
 .chart-card-head > label { display: grid; max-width: 180px; gap: 4px; }
 .chart-card-head > label > span { color: var(--muted); font: 500 7px var(--mono); letter-spacing: .6px; }
@@ -213,6 +213,14 @@
   .welcome-count { margin-right: 10px; }
   .welcome-actions { gap: 7px; }
   .welcome-next { padding: 0 9px; }
+}
+@media (max-width: 600px) {
+  .levels-grid { grid-template-columns: 1fr; }
+  .level { min-height: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 9px 4px; }
+  .level + .level { border-top: 1px solid var(--line); border-left: 0; }
+  .level span { grid-column: 1; }
+  .level b { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
+  .level small { grid-column: 1; }
 }
 @media (max-width: 370px) {
   .bottom-nav-item { min-width: 72px; padding-right: 4px; padding-left: 4px; }

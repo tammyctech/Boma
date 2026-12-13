@@ -33,6 +33,7 @@ function showWelcomeSlide(index) {
 function closeWelcome() {
   splashScreen?.classList.add('is-leaving');
   splashScreen?.setAttribute('aria-hidden', 'true');
+  document.querySelector('#pair')?.focus({ preventScroll: true });
   window.setTimeout(() => splashScreen?.remove(), 400);
 }
 
@@ -559,7 +560,11 @@ document.querySelector('#trade-target').addEventListener('change', () => {
   const targets = [currentAnalysis?.take_profit_1, currentAnalysis?.take_profit_2, currentAnalysis?.take_profit_3];
   document.querySelector('#trade-take-profit').value = numericLevel(targets[index]);
 });
-document.querySelectorAll('[data-close-trade]').forEach(button => button.addEventListener('click', () => tradeModal.classList.add('hidden')));
+function closeTradeModal() {
+  tradeModal.classList.add('hidden');
+  document.querySelector('#trade-button')?.focus({ preventScroll: true });
+}
+document.querySelectorAll('[data-close-trade]').forEach(button => button.addEventListener('click', closeTradeModal));
 document.querySelector('#trade-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!currentAnalysis?.tradeable_setup || !document.querySelector('#trade-live-confirm').checked) return;
@@ -775,7 +780,12 @@ document.querySelector('#risk-link').addEventListener('click', event => {
   riskModal.classList.remove('hidden');
   document.querySelector('#risk-modal .journal-close').focus();
 });
-document.querySelectorAll('[data-close-journal]').forEach(button => button.addEventListener('click', () => journalModal.classList.add('hidden')));
+function closeJournalModal() {
+  journalModal.classList.add('hidden');
+  activateBottomNav(document.querySelector('.bottom-nav-item[href="#analysis"]'));
+  document.querySelector('#journal-link')?.focus({ preventScroll: true });
+}
+document.querySelectorAll('[data-close-journal]').forEach(button => button.addEventListener('click', closeJournalModal));
 function activateBottomNav(link) {
   document.querySelectorAll('.bottom-nav-item').forEach(item => {
     item.classList.remove('active');
@@ -790,8 +800,14 @@ function closeRiskModal() {
 }
 document.querySelectorAll('[data-close-risk]').forEach(button => button.addEventListener('click', closeRiskModal));
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !journalModal.classList.contains('hidden')) journalModal.classList.add('hidden');
+  if (splashScreen && !splashScreen.classList.contains('is-leaving')) {
+    if (event.key === 'Escape') closeWelcome();
+    if (event.key === 'ArrowRight') showWelcomeSlide(welcomeIndex + 1);
+    if (event.key === 'ArrowLeft') showWelcomeSlide(welcomeIndex - 1);
+  }
+  if (event.key === 'Escape' && !journalModal.classList.contains('hidden')) closeJournalModal();
   if (event.key === 'Escape' && !riskModal.classList.contains('hidden')) closeRiskModal();
+  if (event.key === 'Escape' && !tradeModal.classList.contains('hidden')) closeTradeModal();
 });
 journalList.addEventListener('change', event => {
   const id = event.target.dataset.id;
