@@ -55,7 +55,7 @@ function renderAccount() {
   document.querySelector('#account-signed-in').classList.toggle('hidden', !signedIn);
   document.querySelector('#account-title').textContent = signedIn ? 'Your account' : accountMode === 'login' ? 'Sign in' : 'Create account';
   document.querySelector('#account-description').textContent = signedIn ? 'Pair and manage your MetaTrader terminals.' : accountMode === 'login' ? 'Access your Boma workspace.' : 'Set up your personal chart workspace.';
-  document.querySelector('#account-open').textContent = signedIn ? signedInUser.email : 'Sign in';
+  document.querySelector('#account-open').setAttribute('aria-label', signedIn ? 'Open account' : 'Sign in');
   if (signedIn) document.querySelector('#account-email-label').textContent = signedInUser.email;
   const select = document.querySelector('#trade-device');
   const platform = document.querySelector('#trade-platform').value;
