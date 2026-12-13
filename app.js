@@ -781,6 +781,15 @@ document.querySelector('#account-switch').addEventListener('click', event => {
   document.querySelector('#account-description').textContent = accountMode === 'login' ? 'Access your Boma workspace.' : 'Set up your personal chart workspace.';
   document.querySelector('#account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
 });
+document.querySelector('#account-password-toggle').addEventListener('click', event => {
+  const input = document.querySelector('#account-password');
+  const button = event.currentTarget;
+  const reveal = input.type === 'password';
+  input.type = reveal ? 'text' : 'password';
+  button.classList.toggle('is-visible', reveal);
+  button.setAttribute('aria-pressed', String(reveal));
+  button.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+});
 document.querySelector('#account-form').addEventListener('submit', async event => {
   event.preventDefault();
   const status = document.querySelector('#account-status');
