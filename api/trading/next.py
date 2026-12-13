@@ -1,4 +1,4 @@
-"""Deliver one queued ticket to its matching MetaTrader terminal."""
+"""Deliver one queued ticket to its paired MetaTrader terminal."""
 
 from server import BomaHandler
 

@@ -5,7 +5,7 @@
 #include <Trade/Trade.mqh>
 
 input string BomaApiRoot = "https://YOUR-BOMA-DOMAIN.vercel.app";
-input string BridgeToken = "";
+input string DeviceToken = "";
 input bool AllowLiveOrders = false;
 input int PollSeconds = 3;
 input int DeviationPoints = 30;
@@ -17,9 +17,9 @@ string lockName="BomaBridge.MT5.lock";
 
 int OnInit()
   {
-   if(StringLen(BridgeToken)<32)
+   if(StringLen(DeviceToken)<32)
      {
-      Print("Boma Bridge: enter the bridge token in EA inputs.");
+      Print("Boma Bridge: pair this terminal in Boma and enter its device token in EA inputs.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(!GlobalVariableCheck(lockName)) GlobalVariableSet(lockName,0.0);
@@ -51,7 +51,7 @@ bool HttpGet(string url,string &body)
   {
    char requestData[],response[];
    string responseHeaders;
-   string headers="X-Boma-Trade-Token: "+BridgeToken+"\r\nCache-Control: no-cache\r\n";
+   string headers="X-Boma-Device-Token: "+DeviceToken+"\r\nCache-Control: no-cache\r\n";
    ResetLastError();
    int code=WebRequest("GET",url,headers,8000,requestData,response,responseHeaders);
    if(code<0)
@@ -68,7 +68,7 @@ bool HttpPost(string url,string json,string &body)
   {
    char requestData[],response[];
    string responseHeaders;
-   string headers="Content-Type: application/json\r\nX-Boma-Trade-Token: "+BridgeToken+"\r\n";
+   string headers="Content-Type: application/json\r\nX-Boma-Device-Token: "+DeviceToken+"\r\n";
    StringToCharArray(json,requestData,0,WHOLE_ARRAY,CP_UTF8);
    if(ArraySize(requestData)>0) ArrayResize(requestData,ArraySize(requestData)-1);
    ResetLastError();

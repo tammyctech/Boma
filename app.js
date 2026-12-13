@@ -6,6 +6,7 @@ const apiStatus = document.querySelector('#api-status');
 const journalModal = document.querySelector('#journal-modal');
 const riskModal = document.querySelector('#risk-modal');
 const tradeModal = document.querySelector('#trade-modal');
+const accountModal = document.querySelector('#account-modal');
 const pairPickerModal = document.querySelector('#pair-picker-modal');
 const pairPickerTrigger = document.querySelector('#pair-picker-trigger');
 const analysisSheetBackdrop = document.querySelector('#analysis-sheet-backdrop');
@@ -44,6 +45,60 @@ let serverReachable = false;
 let screenshotSizingDefaults = null;
 let journalEntries = readJournal();
 let pairPickerCloseTimer;
+let accountMode = 'login';
+let signedInUser = null;
+let pairedDevices = [];
+
+const authToken = () => sessionStorage.getItem('boma.auth.token') || '';
+const accountHeaders = (extra = {}) => ({ ...extra, ...(authToken() ? { Authorization: `Bearer ${authToken()}` } : {}) });
+
+function renderAccount() {
+  const signedIn = Boolean(signedInUser);
+  document.querySelector('#account-form').classList.toggle('hidden', signedIn);
+  document.querySelector('#account-signed-in').classList.toggle('hidden', !signedIn);
+  document.querySelector('#account-title').textContent = signedIn ? 'Your account' : accountMode === 'login' ? 'Sign in' : 'Create account';
+  document.querySelector('#account-open').textContent = signedIn ? signedInUser.email : 'Sign in';
+  if (signedIn) document.querySelector('#account-email-label').textContent = signedInUser.email;
+  const select = document.querySelector('#trade-device');
+  const platform = document.querySelector('#trade-platform').value;
+  const choices = pairedDevices.filter(device => device.platform === platform);
+  select.innerHTML = choices.length ? choices.map(device => `<option value="${escapeHtml(device.id)}">${escapeHtml(device.label)} · ${device.platform}</option>`).join('') : '<option value="">Pair a terminal in your account first</option>';
+}
+
+async function loadPairedDevices() {
+  if (!signedInUser) return;
+  const response = await fetch('/api/trading/devices', { headers: accountHeaders(), cache: 'no-store' });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || 'Could not load paired terminals.');
+  pairedDevices = payload.devices || [];
+  document.querySelector('#paired-device-list').innerHTML = pairedDevices.length
+    ? pairedDevices.map(device => `<div class="paired-device"><b>${escapeHtml(device.label)}</b><span>${escapeHtml(device.platform)} · connected to this account</span><button type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke terminal</button></div>`).join('')
+    : '<p class="trade-status">No terminals paired yet.</p>';
+  document.querySelectorAll('[data-revoke-device]').forEach(button => button.addEventListener('click', async () => {
+    if (!window.confirm('Revoke this terminal? It will stop receiving tickets.')) return;
+    try {
+      const response = await fetch('/api/trading/revoke_device', {method:'POST',headers:accountHeaders({'Content-Type':'application/json'}),body:JSON.stringify({device_id:button.dataset.revokeDevice})});
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not revoke terminal.');
+      await loadPairedDevices();
+    } catch (error) { showToast(error.message || 'Could not revoke terminal.'); }
+  }));
+  renderAccount();
+}
+
+async function restoreAccount() {
+  if (!authToken()) return;
+  try {
+    const response = await fetch('/api/auth/me', { headers: accountHeaders(), cache: 'no-store' });
+    if (!response.ok) throw new Error('Session expired');
+    signedInUser = (await response.json()).user;
+    await loadPairedDevices();
+  } catch {
+    sessionStorage.removeItem('boma.auth.token');
+    signedInUser = null;
+  }
+  renderAccount();
+}
 
 function showToast(message) {
   toast.textContent = message;
@@ -588,7 +643,7 @@ function openTradeTicket() {
   const entryHigh = numericLevel(data.entry_high);
   const entry = (entryLow + entryHigh) / 2;
   const symbol = data.instrument_selected.replaceAll('/', '');
-  document.querySelector('#trade-token').value = sessionStorage.getItem('boma.tradeBridgeToken') || '';
+  renderAccount();
   document.querySelector('#trade-platform').value = sessionStorage.getItem('boma.tradePlatform') || 'MT5';
   document.querySelector('#trade-order-type').value = 'MARKET';
   document.querySelector('#trade-symbol').value = symbol;
@@ -611,16 +666,22 @@ function openTradeTicket() {
   document.querySelector('#trade-confirm-button').disabled = false;
   document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${platform}`;
   tradeModal.classList.remove('hidden');
-  document.querySelector('#trade-token').focus();
+  if (!signedInUser) {
+    closeTradeModal();
+    accountModal.classList.remove('hidden');
+    document.querySelector('#account-email').focus();
+    return;
+  }
+  document.querySelector('#trade-device').focus();
 }
 
-async function waitForTradeResult(ticketId, token) {
+async function waitForTradeResult(ticketId) {
   const statusNode = document.querySelector('#trade-status');
   const stopAt = Date.now() + 120000;
   while (Date.now() < stopAt) {
     await new Promise(resolve => setTimeout(resolve, 2500));
     try {
-      const response = await fetch(`/api/trading/status?id=${encodeURIComponent(ticketId)}`, {headers: {'X-Boma-Trade-Token': token}, cache: 'no-store'});
+      const response = await fetch(`/api/trading/status?id=${encodeURIComponent(ticketId)}`, {headers: accountHeaders(), cache: 'no-store'});
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not check ticket status.');
       if (payload.status === 'sent') {
@@ -642,8 +703,8 @@ async function waitForTradeResult(ticketId, token) {
 
 document.querySelector('#trade-button').addEventListener('click', openTradeTicket);
 document.querySelector('#trade-platform').addEventListener('change', () => {
-  sessionStorage.setItem('boma.tradePlatform', document.querySelector('#trade-platform').value);
   document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${document.querySelector('#trade-platform').value}`;
+  renderAccount();
 });
 document.querySelector('#trade-target').addEventListener('change', () => {
   const index = Number(document.querySelector('#trade-target').value) - 1;
@@ -658,7 +719,10 @@ document.querySelectorAll('[data-close-trade]').forEach(button => button.addEven
 document.querySelector('#trade-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!currentAnalysis?.tradeable_setup || !document.querySelector('#trade-live-confirm').checked) return;
-  const token = document.querySelector('#trade-token').value.trim();
+  if (!signedInUser || !authToken()) {
+    showToast('Sign in to your Boma account before sending a ticket.');
+    return;
+  }
   const platform = document.querySelector('#trade-platform').value;
   const submitButton = document.querySelector('#trade-confirm-button');
   submitButton.disabled = true;
@@ -667,9 +731,9 @@ document.querySelector('#trade-form').addEventListener('submit', async event => 
   statusNode.textContent = 'Sending the reviewed ticket to Boma…';
   try {
     const response = await fetch('/api/trading/intents', {
-      method: 'POST', headers: {'Content-Type': 'application/json', 'X-Boma-Trade-Token': token},
+      method: 'POST', headers: accountHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({
-        platform, instrument: currentAnalysis.instrument_selected, direction: currentAnalysis.direction === 'bullish' ? 'BUY' : 'SELL',
+        platform, device_id: document.querySelector('#trade-device').value, instrument: currentAnalysis.instrument_selected, direction: currentAnalysis.direction === 'bullish' ? 'BUY' : 'SELL',
         order_type: document.querySelector('#trade-order-type').value, broker_symbol: document.querySelector('#trade-symbol').value.trim(),
         entry: document.querySelector('#trade-entry').value, stop_loss: document.querySelector('#trade-stop').value,
         take_profit: document.querySelector('#trade-take-profit').value, lots: document.querySelector('#trade-lots').value,
@@ -678,17 +742,75 @@ document.querySelector('#trade-form').addEventListener('submit', async event => 
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Could not queue this trade ticket.');
-    sessionStorage.setItem('boma.tradeBridgeToken', token);
-    sessionStorage.setItem('boma.tradePlatform', platform);
     statusNode.textContent = `Ticket ${payload.id} queued for ${platform}.`;
     submitButton.textContent = 'Ticket queued';
-    await waitForTradeResult(payload.id, token);
+    await waitForTradeResult(payload.id);
   } catch (error) {
     statusNode.textContent = error.message || 'Could not queue this trade ticket.';
     submitButton.disabled = false;
     submitButton.textContent = `Queue ticket for ${platform}`;
   }
 });
+
+document.querySelector('#account-open').addEventListener('click', async () => {
+  accountModal.classList.remove('hidden');
+  if (signedInUser) {
+    try { await loadPairedDevices(); }
+    catch (error) { document.querySelector('#pair-status').textContent = error.message; }
+  }
+  document.querySelector(signedInUser ? '#pair-terminal' : '#account-email').focus();
+});
+document.querySelectorAll('[data-close-account]').forEach(button => button.addEventListener('click', () => accountModal.classList.add('hidden')));
+document.querySelector('#account-switch').addEventListener('click', event => {
+  accountMode = accountMode === 'login' ? 'register' : 'login';
+  document.querySelector('#account-submit').textContent = accountMode === 'login' ? 'Sign in' : 'Create account';
+  event.currentTarget.textContent = accountMode === 'login' ? 'Create account' : 'I already have an account';
+  document.querySelector('#account-title').textContent = accountMode === 'login' ? 'Sign in' : 'Create account';
+  document.querySelector('#account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
+});
+document.querySelector('#account-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = document.querySelector('#account-status');
+  const submit = document.querySelector('#account-submit');
+  submit.disabled = true;
+  status.textContent = accountMode === 'login' ? 'Signing in…' : 'Creating your account…';
+  try {
+    const response = await fetch(`/api/auth/${accountMode === 'login' ? 'login' : 'register'}`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({email: document.querySelector('#account-email').value, password: document.querySelector('#account-password').value}),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Account request failed.');
+    sessionStorage.setItem('boma.auth.token', payload.token);
+    signedInUser = payload.user;
+    await loadPairedDevices();
+    status.textContent = 'Signed in.';
+    renderAccount();
+  } catch (error) { status.textContent = error.message || 'Could not sign in.'; }
+  finally { submit.disabled = false; }
+});
+document.querySelector('#pair-terminal').addEventListener('click', async () => {
+  const status = document.querySelector('#pair-status');
+  try {
+    const platform = document.querySelector('#pair-platform').value;
+    const response = await fetch('/api/trading/pairings', {method:'POST', headers:accountHeaders({'Content-Type':'application/json'}), body:JSON.stringify({platform,label:`My ${platform} terminal`})});
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Could not pair terminal.');
+    status.innerHTML = `Terminal paired. Copy this one-time device token into the EA's <b>DeviceToken</b> input, then keep it private: <code>${escapeHtml(payload.device_token)}</code>`;
+    await loadPairedDevices();
+  } catch (error) { status.textContent = error.message || 'Could not pair terminal.'; }
+});
+document.querySelector('#account-logout').addEventListener('click', async () => {
+  try { await fetch('/api/auth/logout', {method:'POST', headers:accountHeaders()}); } catch {}
+  sessionStorage.removeItem('boma.auth.token');
+  signedInUser = null;
+  pairedDevices = [];
+  accountMode = 'login';
+  renderAccount();
+  document.querySelector('#account-switch').textContent = 'Create account';
+  document.querySelector('#account-modal').classList.add('hidden');
+});
+restoreAccount();
 
 analyzeButton.addEventListener('click', async () => {
   if (analysisPending || analyzeButton.disabled) return;

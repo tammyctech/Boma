@@ -72,7 +72,15 @@ export default function App() {
   const [ticketEntry, setTicketEntry] = useState('');
   const [ticketStop, setTicketStop] = useState('');
   const [ticketTakeProfit, setTicketTakeProfit] = useState('');
-  const [ticketToken, setTicketToken] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountToken, setAccountToken] = useState('');
+  const [accountUser, setAccountUser] = useState<{id:string;email:string}|null>(null);
+  const [accountMode, setAccountMode] = useState<'login'|'register'>('login');
+  const [accountMessage, setAccountMessage] = useState('Sign in or create an account to pair your MetaTrader terminal.');
+  const [pairedDevices, setPairedDevices] = useState<Array<{id:string;platform:'MT4'|'MT5';label:string}>>([]);
+  const [newDeviceToken, setNewDeviceToken] = useState('');
+  const [ticketDeviceId, setTicketDeviceId] = useState('');
   const [ticketConfirmed, setTicketConfirmed] = useState(false);
   const [ticketStatus, setTicketStatus] = useState('Review every field. No order has been sent.');
   const [ticketSubmitting, setTicketSubmitting] = useState(false);
@@ -225,19 +233,19 @@ export default function App() {
     setTicketSymbol((analysis.instrument_selected || pair).replaceAll('/', ''));
     setTicketLots(suggestedLots); setTicketEntry(Number.isFinite(entry) ? String(entry) : '');
     setTicketStop(numericPrice(analysis.stop_loss)); setTicketTakeProfit(numericPrice(targets[0]));
-    setTicketToken(''); setTicketConfirmed(false);
+    setTicketDeviceId(''); setTicketConfirmed(false);
     setTicketStatus('Review every field. No order has been sent.');
     setTradeTicketOpen(true);
   }
   async function submitTradeTicket() {
-    if (!analysis?.tradeable_setup || !apiBase || !ticketToken.trim() || !ticketConfirmed || ticketSubmitting) return;
+    if (!analysis?.tradeable_setup || !apiBase || !accountToken || !ticketDeviceId || !ticketConfirmed || ticketSubmitting) return;
     setTicketSubmitting(true); setTicketStatus('Sending the reviewed ticket to Boma…');
     try {
       const response = await fetch(`${apiBase}/api/trading/intents`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Boma-Trade-Token': ticketToken.trim() },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accountToken}` },
         body: JSON.stringify({
-          platform: ticketPlatform, instrument: analysis.instrument_selected || pair,
+          platform: ticketPlatform, device_id: ticketDeviceId, instrument: analysis.instrument_selected || pair,
           direction: analysis.direction === 'bullish' ? 'BUY' : 'SELL', order_type: ticketOrderType,
           broker_symbol: ticketSymbol.trim(), entry: ticketEntry, stop_loss: ticketStop,
           take_profit: ticketTakeProfit, lots: ticketLots, balance,
@@ -250,7 +258,7 @@ export default function App() {
       for (let attempt = 0; attempt < 48; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 2500));
         const statusResponse = await fetch(`${apiBase}/api/trading/status?id=${encodeURIComponent(queued.id)}`, {
-          headers: { 'X-Boma-Trade-Token': ticketToken.trim() },
+          headers: { Authorization: `Bearer ${accountToken}` },
         });
         const status = await statusResponse.json();
         if (!statusResponse.ok) throw new Error(status.error || 'Could not check MetaTrader ticket status.');
@@ -267,6 +275,37 @@ export default function App() {
     } catch (error) {
       setTicketStatus(error instanceof Error ? error.message : 'Could not queue the MetaTrader ticket.');
     } finally { setTicketSubmitting(false); }
+  }
+  async function accountRequest() {
+    if (!apiBase) { setAccountMessage('Save your Boma API URL above first.'); return; }
+    try {
+      const response = await fetch(`${apiBase}/api/auth/${accountMode==='register'?'register':'login'}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:accountEmail,password:accountPassword})});
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not sign in.');
+      setAccountToken(payload.token); setAccountUser(payload.user); setAccountMessage(`Signed in as ${payload.user.email}.`);
+      const devicesResponse = await fetch(`${apiBase}/api/trading/devices`, {headers:{Authorization:`Bearer ${payload.token}`}});
+      const deviceData = await devicesResponse.json();
+      if (!devicesResponse.ok) throw new Error(deviceData.error || 'Could not load paired terminals.');
+      setPairedDevices(deviceData.devices || []);
+    } catch (error) { setAccountMessage(error instanceof Error ? error.message : 'Account request failed.'); }
+  }
+  async function pairTerminal() {
+    if (!apiBase || !accountToken) return;
+    try {
+      const response = await fetch(`${apiBase}/api/trading/pairings`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({platform:ticketPlatform,label:`My ${ticketPlatform} terminal`})});
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not pair terminal.');
+      setNewDeviceToken(payload.device_token);
+      setPairedDevices(current=>[payload.device,...current]);
+      setAccountMessage('Terminal paired. Copy its device token into the matching MetaTrader EA inputs. Keep that token private.');
+    } catch (error) { setAccountMessage(error instanceof Error ? error.message : 'Could not pair terminal.'); }
+  }
+  async function revokeTerminal(deviceId: string) {
+    if (!apiBase || !accountToken) return;
+    const response = await fetch(`${apiBase}/api/trading/revoke_device`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({device_id:deviceId})});
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Could not revoke terminal.');
+    setPairedDevices(current=>current.filter(device=>device.id!==deviceId));
   }
   async function analyze() {
     if (!apiBase) { setSettingsOpen(true); Alert.alert('Connect Boma', 'Add your deployed Boma URL in Settings first.'); return; }
@@ -411,10 +450,12 @@ export default function App() {
               <View style={s.ticketFieldsRow}><Field label="ENTRY / REFERENCE" value={ticketEntry} onChangeText={setTicketEntry} keyboardType="decimal-pad"/><Field label="STOP LOSS" value={ticketStop} onChangeText={setTicketStop} keyboardType="decimal-pad"/></View>
               <Label style={{marginTop:12}}>TAKE PROFIT</Label><View style={s.targetOptions}>{[1,2,3].map(target=>{const key=`take_profit_${target}` as 'take_profit_1'|'take_profit_2'|'take_profit_3';const available=Boolean(analysis[key]);return <Pressable key={target} disabled={!available} onPress={()=>{setTicketTargetChoice(target);setTicketTakeProfit(numericPrice(analysis[key]));}} style={[s.targetOption,ticketTargetChoice===target&&s.targetOptionSelected,!available&&s.targetOptionDisabled]}><Text style={[s.targetOptionText,ticketTargetChoice===target&&s.targetOptionTextSelected]}>TP {target}</Text></Pressable>;})}</View>
               <Field label="TAKE-PROFIT PRICE" value={ticketTakeProfit} onChangeText={setTicketTakeProfit} keyboardType="decimal-pad"/>
-              <View style={s.fieldWrap}><Text style={s.label}>BRIDGE KEY</Text><View style={s.fieldBox}><TextInput value={ticketToken} onChangeText={setTicketToken} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="BOMA_TRADE_BRIDGE_TOKEN" placeholderTextColor={C.faint} style={s.fieldInput}/></View><Text style={s.smallNote}>This key is used for this ticket only and is not saved on your phone.</Text></View>
+              <Label style={{marginTop:12}}>PAIRED TERMINAL</Label>
+              {!accountToken&&<Text style={s.smallNote}>Sign in through Settings and pair this MT4/MT5 terminal before submitting tickets.</Text>}
+              {pairedDevices.filter(device=>device.platform===ticketPlatform).map(device=><Pressable key={device.id} onPress={()=>setTicketDeviceId(device.id)} accessibilityRole="radio" accessibilityState={{selected:ticketDeviceId===device.id}} style={[s.ticketTerminalOption,ticketDeviceId===device.id&&s.ticketTerminalOptionSelected]}><View><Text style={s.ticketTerminalValue}>{device.label}</Text><Text style={s.ticketTerminalHint}>{device.platform} · paired to your account</Text></View>{ticketDeviceId===device.id&&<Text style={s.ticketOptionCheck}>✓</Text>}</Pressable>)}
               <Pressable onPress={()=>setTicketConfirmed(value=>!value)} accessibilityRole="checkbox" accessibilityState={{checked:ticketConfirmed}} style={s.ticketConfirm}><View style={[s.ticketCheck,ticketConfirmed&&s.ticketCheckOn]}>{ticketConfirmed&&<Text style={s.ticketCheckMark}>✓</Text>}</View><Text style={s.ticketConfirmText}>I confirmed this is a demo account, and checked the pair, direction, volume, order type, entry, stop loss, and target.</Text></Pressable>
               <Text style={s.ticketStatus} accessibilityLiveRegion="polite">{ticketStatus}</Text>
-              <Button onPress={submitTradeTicket} disabled={ticketSubmitting||!ticketToken.trim()||!ticketConfirmed||!ticketSymbol.trim()||!ticketLots||!ticketEntry||!ticketStop||!ticketTakeProfit} style={{marginTop:12}}>{ticketSubmitting?'Queueing ticket…':`Queue reviewed ticket for ${ticketPlatform}`}</Button>
+              <Button onPress={submitTradeTicket} disabled={ticketSubmitting||!accountToken||!ticketDeviceId||!ticketConfirmed||!ticketSymbol.trim()||!ticketLots||!ticketEntry||!ticketStop||!ticketTakeProfit} style={{marginTop:12}}>{ticketSubmitting?'Queueing ticket…':`Queue reviewed ticket for ${ticketPlatform}`}</Button>
               <Text style={s.ticketFootnote}>The desktop Boma Bridge EA must be connected. Its default settings reject live-account orders. Verify any accepted ticket in MetaTrader.</Text>
             </View>}
           </ScrollView>
@@ -440,6 +481,11 @@ export default function App() {
           <Text style={s.smallNote}>Use your deployed Boma site address. Don’t paste an AI key here; provider keys stay on the server.</Text>
           <Button onPress={saveApiUrl}>Save connection</Button>
           <Pressable onPress={()=>checkApi(apiInput)} style={s.checkButton}><Text style={s.checkButtonText}>{apiState==='checking'?'Checking…':apiState==='ready'?'Connection ready · check again':'Check connection'}</Text></Pressable>
+          <View style={s.accountSettings}>
+            <Label>ACCOUNT · META TRADER</Label>
+            <Text style={s.smallNote}>{accountMessage}</Text>
+            {!accountUser?<><Field label="EMAIL" value={accountEmail} onChangeText={setAccountEmail} autoCapitalize="none" keyboardType="email-address"/><Field label="PASSWORD · 10 CHARACTERS MINIMUM" value={accountPassword} onChangeText={setAccountPassword} secureTextEntry autoCapitalize="none"/><Button onPress={accountRequest}>{accountMode==='register'?'Create Boma account':'Sign in'}</Button><Pressable onPress={()=>setAccountMode(value=>value==='login'?'register':'login')} style={s.checkButton}><Text style={s.checkButtonText}>{accountMode==='login'?'Create a new account':'I already have an account'}</Text></Pressable></>:<><Text style={s.ticketTerminalValue}>{accountUser.email}</Text><ChoiceRow values={['MT5','MT4']} value={ticketPlatform} onChange={value=>setTicketPlatform(value as 'MT4'|'MT5')} compact/><Button onPress={pairTerminal}>Pair this terminal</Button>{newDeviceToken!==''&&<Text selectable style={s.deviceTokenText}>{newDeviceToken}</Text>}{pairedDevices.map(device=><View key={device.id} style={s.pairedDeviceRow}><Text style={s.ticketTerminalValue}>{device.label} · {device.platform}</Text><Pressable onPress={()=>Alert.alert('Revoke terminal?', 'It will stop receiving your tickets.', [{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:()=>revokeTerminal(device.id).catch(error=>setAccountMessage(error.message))}])}><Text style={s.revokeText}>Revoke</Text></Pressable></View>)}<Pressable onPress={()=>{setAccountToken('');setAccountUser(null);setPairedDevices([]);setNewDeviceToken('');setAccountMessage('Signed out.');}} style={s.checkButton}><Text style={s.checkButtonText}>Sign out</Text></Pressable></>}
+          </View>
           <Text style={s.versionText}>Boma mobile · 1.0.0</Text>
         </KeyboardAvoidingView></View>
       </Modal>
@@ -453,7 +499,7 @@ function Card({children,style}:{children:React.ReactNode;style?:any}) { return <
 function Label({children,style}:{children:React.ReactNode;style?:any}) { return <Text style={[s.label,style]}>{children}</Text>; }
 function Button({children,onPress,disabled=false,compact=false,style}:{children:React.ReactNode;onPress:()=>void;disabled?:boolean;compact?:boolean;style?:any}) { return <Pressable onPress={onPress} disabled={disabled} style={({pressed})=>[s.button,compact&&s.buttonCompact,disabled&&s.buttonDisabled,pressed&&!disabled&&s.buttonPressed,style]}><Text style={s.buttonText}>{children}</Text></Pressable>; }
 function ChoiceRow({values,value,onChange,compact=false}:{values:string[];value:string;onChange:(value:string)=>void;compact?:boolean}) { return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRow}>{values.map(item=><Pressable key={item} onPress={()=>onChange(item)} style={[s.choice,compact&&s.choiceCompact,value===item&&s.choiceSelected]}><Text style={[s.choiceText,value===item&&s.choiceTextSelected]}>{item}</Text></Pressable>)}</ScrollView>; }
-function Field({label,value,onChangeText,keyboardType='default',trailing,placeholder,autoCapitalize='none',style}:{label:string;value:string;onChangeText:(value:string)=>void;keyboardType?:any;trailing?:string;placeholder?:string;autoCapitalize?:any;style?:any}) { return <View style={[s.fieldWrap,style]}><Text style={s.label}>{label}</Text><View style={s.fieldBox}><TextInput value={value} onChangeText={onChangeText} keyboardType={keyboardType} placeholder={placeholder} placeholderTextColor={C.faint} autoCapitalize={autoCapitalize} autoCorrect={false} style={s.fieldInput}/>{trailing&&<Text style={s.fieldTrailing}>{trailing}</Text>}</View></View>; }
+function Field({label,value,onChangeText,keyboardType='default',trailing,placeholder,autoCapitalize='none',secureTextEntry,style}:{label:string;value:string;onChangeText:(value:string)=>void;keyboardType?:any;trailing?:string;placeholder?:string;autoCapitalize?:any;secureTextEntry?:boolean;style?:any}) { return <View style={[s.fieldWrap,style]}><Text style={s.label}>{label}</Text><View style={s.fieldBox}><TextInput value={value} onChangeText={onChangeText} keyboardType={keyboardType} placeholder={placeholder} placeholderTextColor={C.faint} autoCapitalize={autoCapitalize} autoCorrect={false} secureTextEntry={secureTextEntry} style={s.fieldInput}/>{trailing&&<Text style={s.fieldTrailing}>{trailing}</Text>}</View></View>; }
 function AnalysisCard({data,pair,timeframe,onSave,onTrade}:{data:Analysis;pair:string;timeframe:string;onSave:()=>void;onTrade:()=>void}) {
   const decision = data.tradeable_setup ? data.direction==='bullish'?'BUY':'SELL' : 'WAIT';
   const color = decision==='BUY'?C.greenText:decision==='SELL'?C.red:C.amber;
@@ -496,7 +542,7 @@ const s = StyleSheet.create({
   tabbar:{height:66,paddingHorizontal:28,paddingBottom:Platform.OS==='ios'?8:4,flexDirection:'row',alignItems:'center',justifyContent:'space-around',backgroundColor:'#FFFFFF',borderTopWidth:1,borderTopColor:C.line},tabButton:{minWidth:72,alignItems:'center',gap:4},tabGlyphWrap:{width:36,height:29,borderRadius:10,alignItems:'center',justifyContent:'center',position:'relative'},tabGlyphActive:{backgroundColor:C.greenSoft},tabGlyph:{fontSize:18,color:'#7F8A7F'},tabGlyphTextActive:{color:C.green},tabLabel:{fontSize:8,color:C.faint},tabLabelActive:{color:C.green,fontWeight:'600'},tabBadge:{position:'absolute',top:4,right:5,width:6,height:6,borderRadius:3,backgroundColor:'#D6AA62'},
   fieldWrap:{marginTop:13},fieldBox:{height:43,marginTop:7,paddingHorizontal:11,flexDirection:'row',alignItems:'center',borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:'#FAFBF9'},fieldInput:{flex:1,paddingVertical:0,color:C.ink,fontSize:13},fieldTrailing:{marginLeft:8,color:C.muted,fontSize:10},sectionCard:{marginTop:13},sizeResult:{marginTop:19,padding:14,borderWidth:1,borderColor:'#DDE7DB',borderRadius:7,backgroundColor:'#F4F8F2'},sizeKicker:{color:C.muted,fontSize:8,letterSpacing:.7},sizeValue:{marginTop:8,color:C.green,fontSize:25,fontWeight:'700'},riskAmount:{marginTop:10,paddingTop:12,flexDirection:'row',justifyContent:'space-between',borderTopWidth:1,borderTopColor:C.line},riskAmountText:{color:C.muted,fontSize:10},riskAmountValue:{color:C.ink,fontSize:11,fontWeight:'700'},
   journalSummary:{flexDirection:'row',gap:8,marginTop:4,marginBottom:11},summaryCell:{flex:1,padding:11,borderWidth:1,borderColor:C.line,borderRadius:7,backgroundColor:C.white},summaryValue:{marginTop:7,color:C.ink,fontSize:19,fontWeight:'700'},emptyJournal:{minHeight:170,alignItems:'center',justifyContent:'center',padding:24},emptyGlyph:{fontSize:24,color:C.greenText},emptyTitle:{marginTop:8,color:C.ink,fontSize:13,fontWeight:'600'},journalCard:{marginBottom:10},journalHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'flex-start'},journalPair:{fontSize:12,fontWeight:'700',color:C.ink},deleteGlyph:{fontSize:22,color:C.faint,lineHeight:22},journalDirection:{marginTop:13,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},journalResult:{paddingHorizontal:8,paddingVertical:4,borderRadius:10,backgroundColor:'#F2F4F0',color:C.muted,fontSize:8},journalLevels:{flexDirection:'row',gap:8,marginTop:11,paddingVertical:9,borderTopWidth:1,borderBottomWidth:1,borderColor:C.line},journalLevelValue:{marginTop:5,color:C.ink,fontSize:9,fontWeight:'600'},journalSetup:{marginTop:10,color:C.muted,fontSize:10,lineHeight:15},outcomeButton:{marginTop:10,alignSelf:'flex-start',paddingVertical:7,paddingHorizontal:9,borderWidth:1,borderColor:C.line,borderRadius:5},outcomeButtonText:{color:C.greenText,fontSize:9,fontWeight:'600'},outcomeMenu:{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8},outcomeOption:{paddingVertical:7,paddingHorizontal:9,borderRadius:5,backgroundColor:C.greenSoft},outcomeOptionText:{fontSize:9,color:C.green},journalInput:{minHeight:37,marginTop:6,paddingHorizontal:9,paddingVertical:8,borderWidth:1,borderColor:C.line,borderRadius:5,backgroundColor:C.card,color:C.ink,fontSize:10},notesInput:{minHeight:58,textAlignVertical:'top'},
-  modalShade:{flex:1,justifyContent:'flex-end',backgroundColor:'#18221b77'},settingsSheet:{paddingHorizontal:20,paddingTop:10,paddingBottom:Platform.OS==='ios'?32:20,borderTopLeftRadius:19,borderTopRightRadius:19,backgroundColor:C.white},sheetGrip:{width:38,height:4,alignSelf:'center',borderRadius:3,backgroundColor:'#D8DED6',marginBottom:18},sheetHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},sheetTitle:{marginTop:5,color:C.ink,fontSize:23,fontWeight:'600'},closeButton:{width:32,height:32,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:C.paper},closeText:{fontSize:22,color:C.muted,lineHeight:24},sheetCopy:{marginTop:10,marginBottom:4,color:C.muted,fontSize:11,lineHeight:17},checkButton:{alignItems:'center',paddingVertical:13},checkButtonText:{color:C.greenText,fontSize:10,fontWeight:'600'},versionText:{marginTop:8,textAlign:'center',color:C.faint,fontSize:8},
+  modalShade:{flex:1,justifyContent:'flex-end',backgroundColor:'#18221b77'},settingsSheet:{maxHeight:'92%',paddingHorizontal:20,paddingTop:10,paddingBottom:Platform.OS==='ios'?32:20,borderTopLeftRadius:19,borderTopRightRadius:19,backgroundColor:C.white},accountSettings:{marginTop:18,paddingTop:15,borderTopWidth:1,borderTopColor:C.line},deviceTokenText:{marginTop:9,padding:10,borderRadius:7,backgroundColor:C.paper,color:C.ink,fontSize:10,lineHeight:16},pairedDeviceRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:8,borderBottomWidth:1,borderBottomColor:C.line},revokeText:{color:C.red,fontSize:10,fontWeight:'600'},sheetGrip:{width:38,height:4,alignSelf:'center',borderRadius:3,backgroundColor:'#D8DED6',marginBottom:18},sheetHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},sheetTitle:{marginTop:5,color:C.ink,fontSize:23,fontWeight:'600'},closeButton:{width:32,height:32,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:C.paper},closeText:{fontSize:22,color:C.muted,lineHeight:24},sheetCopy:{marginTop:10,marginBottom:4,color:C.muted,fontSize:11,lineHeight:17},checkButton:{alignItems:'center',paddingVertical:13},checkButtonText:{color:C.greenText,fontSize:10,fontWeight:'600'},versionText:{marginTop:8,textAlign:'center',color:C.faint,fontSize:8},
   introPage:{flex:1,paddingHorizontal:23,paddingTop:NativeStatusBar.currentHeight||18,paddingBottom:Platform.OS==='ios'?30:18,backgroundColor:C.paper},introTop:{height:52,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},skipText:{color:C.muted,fontSize:11},introBody:{flex:1,justifyContent:'center',paddingBottom:10},introIllustration:{height:220,justifyContent:'center',marginBottom:25,padding:13,borderWidth:1,borderColor:C.line,borderRadius:10,backgroundColor:C.white},introKicker:{color:C.greenText,fontSize:8,fontWeight:'700',letterSpacing:1},introTitle:{marginTop:12,color:C.ink,fontSize:34,lineHeight:39,fontWeight:'600',letterSpacing:-1.4},introCopy:{marginTop:12,maxWidth:360,color:C.muted,fontSize:13,lineHeight:21},introFooter:{minHeight:52,paddingTop:12,flexDirection:'row',alignItems:'center',borderTopWidth:1,borderTopColor:C.line},introDots:{flexDirection:'row',alignItems:'center',gap:6},introDot:{width:7,height:7,borderRadius:4,backgroundColor:'#D9DFD6'},introDotOn:{width:21,backgroundColor:'#698664'},introCount:{marginLeft:'auto',marginRight:13,color:C.muted,fontSize:9},introNav:{flexDirection:'row',alignItems:'center',gap:10},backIntro:{padding:8},backIntroText:{color:C.muted,fontSize:10},methodIllustration:{gap:12,paddingHorizontal:20},methodOption:{width:185,padding:11,borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:C.card,color:C.muted,fontSize:11},introLevels:{gap:10,padding:13},levelLine:{padding:12,borderWidth:1,borderColor:C.line,borderRadius:6,color:C.muted,fontSize:8,fontWeight:'600',letterSpacing:.6},levelValue:{color:C.ink,fontSize:10,fontWeight:'500',letterSpacing:0},
   pairSelectTrigger:{minHeight:58,marginTop:8,paddingHorizontal:9,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderWidth:1,borderColor:C.line,borderRadius:7,backgroundColor:'#FAFBF9'},pairSelectLeading:{flexDirection:'row',alignItems:'center',gap:10},pairSelectIcon:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:C.greenSoft},pairSelectIconText:{color:C.greenText,fontSize:12,fontWeight:'700'},pairSelectName:{color:C.ink,fontSize:12,fontWeight:'600'},pairSelectMarket:{marginTop:3,color:C.muted,fontSize:9},pairSelectChevron:{paddingHorizontal:7,color:C.muted,fontSize:17},
   pairPickerSheet:{maxHeight:'82%',paddingHorizontal:20,paddingTop:10,paddingBottom:Platform.OS==='ios'?32:20,borderTopLeftRadius:19,borderTopRightRadius:19,backgroundColor:C.white},pairPickerList:{flexShrink:1,marginTop:12},pairOption:{minHeight:65,flexDirection:'row',alignItems:'center',gap:10,paddingVertical:8,borderBottomWidth:1,borderBottomColor:C.line},pairOptionSelected:{backgroundColor:'#F8FAF7'},pairOptionIcon:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:C.greenSoft},pairOptionIconText:{color:C.greenText,fontSize:11,fontWeight:'700'},pairOptionCopy:{flex:1},pairOptionName:{color:C.ink,fontSize:12,fontWeight:'600'},pairOptionMarket:{marginTop:3,color:C.muted,fontSize:9},pairOptionType:{color:C.faint,fontSize:8,fontWeight:'600',letterSpacing:.4},pairOptionCheck:{width:18,color:C.greenText,fontSize:13,fontWeight:'700',textAlign:'right'},

@@ -19,7 +19,7 @@
   </section>
   <div class="app-shell">
     <main class="main-content" id="analysis">
-      <header class="topbar"><div class="topbar-leading"><a class="brand" href="#analysis" aria-label="Boma home"><img class="brand-mark" src="boma-mark.svg" alt="" width="32" height="32"><span class="brand-word">boma<span class="brand-dot">.</span></span></a><div class="breadcrumb"><span>PERSONAL WORKSPACE</span><b>Chart analysis</b></div></div></header>
+      <header class="topbar"><div class="topbar-leading"><a class="brand" href="#analysis" aria-label="Boma home"><img class="brand-mark" src="boma-mark.svg" alt="" width="32" height="32"><span class="brand-word">boma<span class="brand-dot">.</span></span></a><div class="breadcrumb"><span>PERSONAL WORKSPACE</span><b>Chart analysis</b></div></div><button class="account-button" id="account-open" type="button">Sign in</button></header>
       <section class="page-intro"><div><div class="eyebrow"><span class="eyebrow-line"></span> BOMA <span class="intro-divider">/</span> CHART DESK</div><h1>A clearer read<br><span>before the trade.</span></h1><p>Bring your chart. Build a plan around what’s visible, then decide for yourself.</p></div><div class="session-chip"><span class="session-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 15.5 7.1 11l3 2.3 6.9-8"/><path d="M12.7 5.3H17v4.3"/></svg></span><div><b>Live + screenshot analysis</b><small>Live charts for supported pairs · screenshot option</small></div></div></section>
 
       <div class="dashboard-grid">
@@ -109,7 +109,7 @@
       <p class="journal-intro">Boma sends this ticket to your selected desktop terminal. Your MetaTrader account executes it. Start on a demo account.</p>
       <p class="trade-note" id="trade-data-note">Confirm the current broker price and account in MetaTrader before sending.</p>
       <form id="trade-form" class="trade-form">
-        <label><span>BRIDGE KEY</span><input id="trade-token" type="password" autocomplete="off" required placeholder="Set BOMA_TRADE_BRIDGE_TOKEN in Vercel"></label>
+        <label><span>PAIRED TERMINAL</span><select id="trade-device" required><option value="">Sign in and pair MT4/MT5 first</option></select></label>
         <div class="trade-form-row"><label><span>TERMINAL</span><select id="trade-platform"><option>MT5</option><option>MT4</option></select></label><label><span>EXECUTION</span><select id="trade-order-type"><option value="MARKET">Market now</option><option value="LIMIT">Pending limit</option><option value="STOP">Pending stop</option></select></label></div>
         <div class="trade-form-row"><label><span>BROKER SYMBOL</span><input id="trade-symbol" required maxlength="32"></label><label><span>VOLUME · LOTS</span><input id="trade-lots" type="number" min="0.001" max="1000" step="0.001" required value="0.01"></label></div>
         <div class="trade-ticket-levels"><label><span>ENTRY / REFERENCE</span><input id="trade-entry" type="number" step="any" required></label><label><span>STOP LOSS</span><input id="trade-stop" type="number" step="any" required></label><label><span>TAKE PROFIT</span><select id="trade-target"><option value="1">Target 1</option><option value="2">Target 2</option><option value="3">Target 3</option></select><input id="trade-take-profit" type="number" step="any" required></label></div>
@@ -117,6 +117,15 @@
         <p class="trade-status" id="trade-status" role="status">No order has been sent.</p>
         <button class="trade-submit" id="trade-confirm-button" type="submit">Queue ticket for MT5</button>
       </form>
+    </section>
+  </div>
+  <div class="journal-modal account-modal hidden" id="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title">
+    <div class="journal-backdrop" data-close-account></div>
+    <section class="journal-dialog account-dialog">
+      <div class="journal-header"><div><div class="section-kicker">YOUR BOMA WORKSPACE</div><h2 id="account-title">Sign in</h2></div><button class="journal-close" type="button" aria-label="Close account" data-close-account>×</button></div>
+      <p class="journal-intro">Each account has its own paired MetaTrader terminals and private trade-ticket queue.</p>
+      <form id="account-form" class="trade-form"><label><span>EMAIL</span><input id="account-email" type="email" autocomplete="email" required></label><label><span>PASSWORD</span><input id="account-password" type="password" minlength="10" autocomplete="current-password" required></label><p class="trade-status" id="account-status" role="status">Create an account or sign in.</p><div class="account-actions"><button class="trade-submit" id="account-submit" type="submit">Sign in</button><button class="account-switch" id="account-switch" type="button">Create account</button></div></form>
+      <section id="account-signed-in" class="hidden"><p class="account-email" id="account-email-label"></p><div class="trade-form"><label><span>NEW TERMINAL</span><select id="pair-platform"><option>MT5</option><option>MT4</option></select></label><button class="trade-submit" id="pair-terminal" type="button">Pair a terminal</button><p class="trade-status" id="pair-status" role="status">Paired terminals are private to this account.</p><div class="paired-device-list" id="paired-device-list"></div><button class="account-switch" id="account-logout" type="button">Sign out</button></div></section>
     </section>
   </div>
   <script src="app.js"></script>
