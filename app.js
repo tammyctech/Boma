@@ -17,11 +17,7 @@ const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
 
-const compactAnalysisQuery = window.matchMedia('(max-width: 900px)');
-if (analysisMore) {
-  analysisMore.open = !compactAnalysisQuery.matches;
-  compactAnalysisQuery.addEventListener('change', event => { analysisMore.open = !event.matches; });
-}
+if (analysisMore) analysisMore.open = false;
 
 function closeSplash() {
   splashScreen?.classList.add('is-leaving');
@@ -577,7 +573,7 @@ function renderAnalysis(data) {
   setText('#entry-hint', !hasDirection ? 'Wait until the chart checks pass' : fullyVerified ? 'Enter only with the stated confirmation' : needsLabelCheck ? 'Verify the chart pair and timeframe before entry' : 'Directional bias only; key prices need confirmation');
   setText('#confidence', `CLARITY ${data.confidence}%`);
   setText('#confidence-value', `${data.confidence}%`);
-  setText('#setup-text', data.setup);
+  setText('#setup-text', data.tradeable_setup ? (data.setup || 'A confirmed setup is available.') : (data.tradeability_reason || data.setup || 'No clear setup is confirmed.'));
   setText('#readable-tag', !hasDirection ? 'WAIT / NO TRADE' : fullyVerified ? 'CONDITIONAL PLAN' : needsLabelCheck ? 'DIRECTION · VERIFY LABELS' : 'BIAS · NO TRADE PLAN');
   document.querySelector('#readable-tag').classList.toggle('no-trade', !fullyVerified);
   setText('#entry-level', data.entry_low === data.entry_high ? data.entry_low : `${data.entry_low} – ${data.entry_high}`);
@@ -603,7 +599,7 @@ function renderAnalysis(data) {
   setText('#risk-level', `Risk level: ${data.risk_level || 'Unassessed'}`);
   setText('#confirmation', `Confirm: ${data.confirmation}`);
   setText('#invalidation', `Invalidation: ${data.invalidation}`);
-  setText('#final-instruction', fullyVerified ? (data.final_instruction || 'Wait for candle close confirmation.') : 'NO TRADE. WAIT FOR BETTER CONFIRMATION.');
+  setText('#final-instruction', data.final_instruction || (fullyVerified ? 'Wait for candle close confirmation.' : 'NO TRADE. WAIT FOR BETTER CONFIRMATION.'));
   const caution = data.data_source
     ? `${data.tradeability_reason} ${data.caution || ''}`
     : fullyVerified ? data.tradeability_reason : `${data.tradeability_reason} ${data.caution || ''}`;
