@@ -123,10 +123,19 @@
   <div class="journal-modal account-modal hidden" id="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title">
     <div class="journal-backdrop" data-close-account></div>
     <section class="journal-dialog account-dialog">
-      <div class="journal-header"><div><div class="section-kicker">YOUR BOMA WORKSPACE</div><h2 id="account-title">Sign in</h2></div><button class="journal-close" type="button" aria-label="Close account" data-close-account>×</button></div>
-      <p class="journal-intro">Each account has its own paired MetaTrader terminals and private trade-ticket queue.</p>
-      <form id="account-form" class="trade-form"><label><span>EMAIL</span><input id="account-email" type="email" autocomplete="email" required></label><label><span>PASSWORD</span><input id="account-password" type="password" minlength="10" autocomplete="current-password" required></label><p class="trade-status" id="account-status" role="status">Create an account or sign in.</p><div class="account-actions"><button class="trade-submit" id="account-submit" type="submit">Sign in</button><button class="account-switch" id="account-switch" type="button">Create account</button></div></form>
-      <section id="account-signed-in" class="hidden"><p class="account-email" id="account-email-label"></p><div class="trade-form"><label><span>NEW TERMINAL</span><select id="pair-platform"><option>MT5</option><option>MT4</option></select></label><button class="trade-submit" id="pair-terminal" type="button">Pair a terminal</button><p class="trade-status" id="pair-status" role="status">Paired terminals are private to this account.</p><div class="paired-device-list" id="paired-device-list"></div><button class="account-switch" id="account-logout" type="button">Sign out</button></div></section>
+      <aside class="account-sidebar">
+        <a class="account-brand" href="#analysis"><img src="boma-mark.svg" alt="" width="34" height="34"><span>boma<span>.</span></span></a>
+        <div class="account-side-copy"><span class="account-side-kicker">A PRIVATE TRADING WORKSPACE</span><h3>Bring discipline<br>to every decision.</h3><p>Review chart context, manage your connected terminals, and keep each trade ticket tied to your own account.</p></div>
+        <div class="account-side-note"><span>01</span><p>One secure account.<br>Your terminals and ticket queue.</p></div>
+        <small>CHART REVIEW · PERSONAL WORKSPACE</small>
+      </aside>
+      <div class="account-content">
+        <div class="account-content-top"><span class="account-overline">MEMBER ACCESS</span><button class="journal-close" type="button" aria-label="Close account" data-close-account>×</button></div>
+        <div class="account-heading"><h2 id="account-title">Sign in</h2><p id="account-description">Access your Boma workspace.</p></div>
+        <form id="account-form" class="account-form"><label><span>EMAIL ADDRESS</span><input id="account-email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label><span>PASSWORD</span><input id="account-password" type="password" minlength="10" autocomplete="current-password" required placeholder="At least 10 characters"></label><p class="account-status" id="account-status" role="status">Create an account or sign in.</p><button class="account-submit" id="account-submit" type="submit">Sign in</button><button class="account-switch" id="account-switch" type="button">Create an account</button></form>
+        <section id="account-signed-in" class="account-signed-in hidden"><p class="account-email" id="account-email-label"></p><label class="account-field"><span>NEW TERMINAL</span><select id="pair-platform"><option>MT5</option><option>MT4</option></select></label><button class="account-submit" id="pair-terminal" type="button">Pair a terminal</button><p class="account-status" id="pair-status" role="status">Paired terminals are private to this account.</p><div class="paired-device-list" id="paired-device-list"></div><button class="account-switch" id="account-logout" type="button">Sign out</button></section>
+        <p class="account-footnote">Your terminal credentials stay private to your account.</p>
+      </div>
     </section>
   </div>
   <script src="app.js"></script>

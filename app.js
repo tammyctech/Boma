@@ -57,6 +57,7 @@ function renderAccount() {
   document.querySelector('#account-form').classList.toggle('hidden', signedIn);
   document.querySelector('#account-signed-in').classList.toggle('hidden', !signedIn);
   document.querySelector('#account-title').textContent = signedIn ? 'Your account' : accountMode === 'login' ? 'Sign in' : 'Create account';
+  document.querySelector('#account-description').textContent = signedIn ? 'Pair and manage your MetaTrader terminals.' : accountMode === 'login' ? 'Access your Boma workspace.' : 'Set up your personal chart workspace.';
   document.querySelector('#account-open').textContent = signedIn ? signedInUser.email : 'Sign in';
   if (signedIn) document.querySelector('#account-email-label').textContent = signedInUser.email;
   const select = document.querySelector('#trade-device');
@@ -765,8 +766,9 @@ document.querySelectorAll('[data-close-account]').forEach(button => button.addEv
 document.querySelector('#account-switch').addEventListener('click', event => {
   accountMode = accountMode === 'login' ? 'register' : 'login';
   document.querySelector('#account-submit').textContent = accountMode === 'login' ? 'Sign in' : 'Create account';
-  event.currentTarget.textContent = accountMode === 'login' ? 'Create account' : 'I already have an account';
+  event.currentTarget.textContent = accountMode === 'login' ? 'Create an account' : 'I already have an account';
   document.querySelector('#account-title').textContent = accountMode === 'login' ? 'Sign in' : 'Create account';
+  document.querySelector('#account-description').textContent = accountMode === 'login' ? 'Access your Boma workspace.' : 'Set up your personal chart workspace.';
   document.querySelector('#account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
 });
 document.querySelector('#account-form').addEventListener('submit', async event => {
