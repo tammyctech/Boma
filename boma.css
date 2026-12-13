@@ -1,9 +1,5 @@
 /* Boma product components: chart input, navigation, dialogs, and onboarding. */
 
-.chart-list { display: grid; gap: 8px; }
-.input-mode-switch { display: flex; gap: 3px; margin: 0 0 12px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-tint); }
-.input-mode-switch button { min-height: 31px; flex: 1; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
-.input-mode-switch button.selected { border-color: var(--line); background: var(--surface); color: var(--green); box-shadow: 0 1px 2px #26332a0a; }
 .live-chart-panel { margin: 0 0 13px; padding: 11px 12px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .live-chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .live-chart-toolbar > div { display: grid; min-width: 0; gap: 5px; }
@@ -17,25 +13,6 @@
 #live-chart-canvas { display: block; width: 100%; height: 272px; }
 .live-chart-footer { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--quiet); font: 10px var(--mono); }
 #live-feed-status { color: var(--green); }
-.live-method-note { margin-top: 7px; color: var(--muted); font-size: 11px; line-height: 1.5; }
-
-.chart-input-card { padding: 5px 0 0; border: 0; border-radius: 0; background: transparent; }
-.chart-card-head { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 8px; margin-bottom: 8px; }
-.chart-card-head > label { display: grid; max-width: 180px; gap: 4px; }
-.chart-card-head > label > span { color: var(--muted); font: 500 10px var(--mono); letter-spacing: .6px; }
-.chart-card-head .select-wrap { height: 32px; }
-.chart-dropzone { position: relative; display: flex; min-height: 92px; align-items: center; justify-content: flex-start; gap: 10px; overflow: hidden; padding: 10px 11px 23px; border: 1px dashed #cbd6c9; border-radius: 6px; background: var(--surface); cursor: pointer; transition: border-color .16s, background .16s; }
-.chart-dropzone:hover, .chart-dropzone.dragging { border-color: #799577; background: #f7faf5; }
-.chart-dropzone .upload-visual { display: grid; width: 33px; height: 33px; flex: 0 0 33px; place-items: center; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--green-soft); color: var(--green); }
-.chart-dropzone .upload-arrow { display: grid; width: 100%; height: 100%; place-items: center; border: 0; background: transparent; color: var(--green); font-size: 16px; box-shadow: none; }
-.chart-dropzone .upload-orbit { display: none; }
-.chart-dropzone .chart-visual.has-preview { width: 62px; height: 42px; flex-basis: 62px; border-radius: 4px; background-size: cover !important; }
-.chart-dropzone .drop-copy { display: grid; min-width: 0; gap: 3px; overflow: hidden; text-align: left; }
-.chart-dropzone .drop-copy b { max-width: 100%; overflow: hidden; color: var(--ink-soft); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.chart-dropzone .drop-copy span { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.chart-dropzone .drop-copy u { color: var(--green); text-underline-offset: 2px; }
-.chart-dropzone .file-meta { position: absolute; right: 10px; bottom: 5px; left: 10px; display: flex; justify-content: space-between; gap: 8px; border: 0; color: var(--quiet); font: 500 10px var(--mono); letter-spacing: .5px; }
-.chart-upload-note { margin-top: 5px; color: var(--quiet); font: 10px var(--mono); text-align: right; }
 .select-wrap select, .trade-form select, .journal-edit select { color-scheme: light; }
 .select-wrap select option { background: #fff; color: var(--ink); }
 

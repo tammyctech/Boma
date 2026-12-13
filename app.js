@@ -1,5 +1,4 @@
 const analyzeButton = document.querySelector('#analyze-button');
-const chartList = document.querySelector('#chart-list');
 const pairSelect = document.querySelector('#pair');
 const toast = document.querySelector('#toast');
 const apiStatus = document.querySelector('#api-status');
@@ -16,7 +15,6 @@ const analysisProgressModal = document.querySelector('#analysis-progress-modal')
 const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
-const chartTimeframes = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 
 function closeSplash() {
   splashScreen?.classList.add('is-leaving');
@@ -25,11 +23,8 @@ function closeSplash() {
 }
 
 window.setTimeout(closeSplash, 1260);
-const chartEntries = [];
-let nextChartId = 0;
 let toastTimer;
 let currentAnalysis = null;
-let inputMode = 'screenshot';
 let liveCandles = [];
 let liveLoading = false;
 let analysisPending = false;
@@ -41,10 +36,8 @@ let liveDataSource = 'Binance Spot';
 let loadedLiveInstrument = null;
 let liveLoadVersion = 0;
 let pendingLiveReload = false;
-let healthStatus = null;
 let healthChecked = false;
 let serverReachable = false;
-let screenshotSizingDefaults = null;
 let journalEntries = readJournal();
 let pairPickerCloseTimer;
 let horizonPickerCloseTimer;
@@ -275,74 +268,38 @@ document.querySelector('#horizon-option-list').addEventListener('click', event =
 });
 
 function updateChartControls() {
-  const entry = chartEntries[0];
-  const uploaded = entry?.file;
-  const liveMode = inputMode === 'live';
   const hasTradingHorizon = Boolean(document.querySelector('#trading-style').value);
   const isBtcUsdt = pairSelect.value === 'BTC/USDT';
   const liveSourceLabel = isBtcUsdt ? 'BINANCE SPOT' : 'BIQUOTE · MT5 INDICATIVE';
   document.querySelector('.live-source').innerHTML = `<i></i> ${liveSourceLabel} · LIVE`;
-  analyzeButton.disabled = analysisPending || !hasTradingHorizon || (liveMode ? liveCandles.length < 60 : !uploaded);
+  analyzeButton.disabled = analysisPending || !hasTradingHorizon || liveCandles.length < 60;
   analyzeButton.querySelector('span:first-child').textContent = analysisPending
     ? 'Analyzing live chart…'
-    : liveMode ? `Analyze live ${pairSelect.value}` : 'Analyze chart';
-  chartList.classList.toggle('hidden', liveMode);
-  document.querySelector('#chart-upload-note').classList.toggle('hidden', liveMode);
-  document.querySelector('#live-chart-panel').classList.toggle('hidden', !liveMode);
-  document.querySelector('#privacy-note').innerHTML = liveMode
-    ? `<span>↗</span> Live ${pairSelect.value} candles · ${isBtcUsdt ? 'Binance Spot' : 'indicative MT5 broker feed; may differ from your broker'}.`
-    : '<span>↗</span> Your screenshot is sent for analysis only when you choose Analyze.';
-  document.querySelector('#btc-mode-switch').classList.remove('hidden');
-  document.querySelector('#live-mode-tab').classList.toggle('selected', liveMode);
-  document.querySelector('#live-mode-tab').setAttribute('aria-selected', String(liveMode));
-  document.querySelector('#screenshot-mode-tab').classList.toggle('selected', !liveMode);
-  document.querySelector('#screenshot-mode-tab').setAttribute('aria-selected', String(!liveMode));
-  document.querySelector('.strategy-selects').classList.toggle('live-mode', liveMode);
+    : `Analyze live ${pairSelect.value}`;
+  document.querySelector('#privacy-note').innerHTML = `<span>↗</span> Live quotes may differ from your broker.`;
+  document.querySelector('.strategy-selects').classList.add('live-mode');
   document.querySelector('#trading-style-field').classList.remove('hidden');
-  document.querySelector('#analysis-method-field').classList.toggle('hidden', liveMode);
-  document.querySelector('#live-method-note').classList.toggle('hidden', !liveMode);
-  if (liveMode) document.querySelector('#live-method-note').textContent = 'EMA · RSI · market structure';
-  document.querySelector('#pip-value-field').classList.toggle('hidden', liveMode && isBtcUsdt);
-  document.querySelector('#risk-description').textContent = liveMode
-    ? isBtcUsdt ? 'Estimate BTC quantity from your USD risk amount and the entry-to-stop gap.' : 'Estimate lots using the pip value you enter; contract specifications vary by broker.'
-    : 'Work out a position size from your balance, stop distance, and broker’s pip value.';
-  document.querySelector('#stop-distance-unit').textContent = liveMode && isBtcUsdt ? 'USDT' : 'pips';
-  document.querySelector('#risk-footnote').textContent = liveMode
-    ? isBtcUsdt ? 'BTC estimate assumes a USD account and BTC/USDT spot. Confirm exchange precision and fees before trading.' : 'Indicative prices may differ from your broker. Verify pip value, contract size, spreads, and execution before trading.'
-    : 'An estimate only. Confirm pip value, contract size, and broker lot rules before trading.';
+  document.querySelector('#pip-value-field').classList.toggle('hidden', isBtcUsdt);
+  document.querySelector('#risk-description').textContent = isBtcUsdt
+    ? 'Estimate BTC quantity from your USD risk amount and the entry-to-stop gap.'
+    : 'Estimate lots using the pip value you enter; contract specifications vary by broker.';
+  document.querySelector('#stop-distance-unit').textContent = isBtcUsdt ? 'USDT' : 'pips';
+  document.querySelector('#risk-footnote').textContent = isBtcUsdt
+    ? 'BTC estimate assumes a USD account and BTC/USDT spot. Confirm exchange precision and fees before trading.'
+    : 'Indicative prices may differ from your broker. Verify pip value, contract size, spreads, and execution before trading.';
   updateApiBadge();
   updateSizing();
-  document.querySelector('#chart-upload-note').textContent = uploaded
-    ? `1 screenshot selected · ${(uploaded.size / 1024 / 1024).toFixed(2)} / 4 MB`
-    : 'One screenshot per analysis · 4 MB maximum';
 }
 
 function updateApiBadge() {
-  if (inputMode === 'live') {
-    apiStatus.innerHTML = serverReachable ? `<i></i> ${pairSelect.value === 'BTC/USDT' ? 'BINANCE LIVE DATA' : 'LIVE INDICATIVE FEED'}` : healthChecked ? '<i></i> SERVER OFFLINE' : '<i></i> CHECKING LIVE DATA';
-    apiStatus.classList.toggle('api-ready', serverReachable);
-    apiStatus.title = serverReachable ? `${liveDataSource}. No AI API key is used for live mode.` : 'Boma could not reach its market-data function.';
-    return;
-  }
-  if (!healthStatus) return;
-  const providerName = healthStatus.provider === 'openrouter' ? 'OPENROUTER FREE' : healthStatus.provider === 'openai' ? 'OPENAI' : 'UNKNOWN PROVIDER';
-  apiStatus.innerHTML = `<i></i> ${healthStatus.configured ? `${providerName} READY` : `ADD ${providerName} KEY`}`;
-  apiStatus.classList.toggle('api-ready', healthStatus.configured);
-  if (!healthStatus.configured) {
-    if (healthStatus.provider !== 'openai' && healthStatus.provider !== 'openrouter') {
-      apiStatus.title = 'Set BOMA_AI_PROVIDER to openai or openrouter in .env.';
-    } else {
-      const keyName = healthStatus.provider === 'openrouter' ? 'OPENROUTER_API_KEY' : 'OPENAI_API_KEY';
-      apiStatus.title = `Set ${keyName} in .env and restart Boma.`;
-    }
-  } else {
-    apiStatus.title = healthStatus.model || providerName;
-  }
+  apiStatus.innerHTML = serverReachable ? `<i></i> ${pairSelect.value === 'BTC/USDT' ? 'BINANCE LIVE DATA' : 'LIVE INDICATIVE FEED'}` : healthChecked ? '<i></i> SERVER OFFLINE' : '<i></i> CHECKING LIVE DATA';
+  apiStatus.classList.toggle('api-ready', serverReachable);
+  apiStatus.title = serverReachable ? liveDataSource : 'Boma could not reach its market-data function.';
 }
 
 function drawLiveChart() {
   const canvas = document.querySelector('#live-chart-canvas');
-  if (!canvas || !liveCandles.length || inputMode !== 'live') return;
+  if (!canvas || !liveCandles.length) return;
   const bounds = canvas.getBoundingClientRect();
   if (!bounds.width) return;
   const pixelRatio = window.devicePixelRatio || 1;
@@ -430,7 +387,7 @@ function connectLiveStream(timeframe) {
     try {
       const message = JSON.parse(event.data);
       const candle = message.k || message.data?.k;
-      if (!candle || inputMode !== 'live') return;
+      if (!candle) return;
       const next = {time: Math.floor(candle.t / 1000), open: Number(candle.o), high: Number(candle.h), low: Number(candle.l), close: Number(candle.c), volume: Number(candle.v), closed: Boolean(candle.x)};
       const last = liveCandles[liveCandles.length - 1];
       if (last?.time === next.time) liveCandles[liveCandles.length - 1] = next;
@@ -442,14 +399,13 @@ function connectLiveStream(timeframe) {
   };
   socket.onerror = () => document.querySelector('#live-feed-status').textContent = 'Live stream interrupted; reconnecting…';
   socket.onclose = () => {
-    if (inputMode !== 'live' || liveSocket !== socket) return;
+    if (liveSocket !== socket) return;
     document.querySelector('#live-feed-status').textContent = 'Live stream disconnected; reconnecting…';
     liveSocketTimer = setTimeout(() => connectLiveStream(document.querySelector('#live-timeframe').value), 4000);
   };
 }
 
 async function loadLiveCandles() {
-  if (inputMode !== 'live') return;
   if (liveLoading) {
     pendingLiveReload = true;
     return;
@@ -463,7 +419,7 @@ async function loadLiveCandles() {
     const response = await fetch(`/api/market/candles?instrument=${encodeURIComponent(pairSelect.value)}&timeframe=${encodeURIComponent(timeframe)}`, {cache: 'no-store'});
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Could not load live market data.');
-    if (loadVersion !== liveLoadVersion || inputMode !== 'live') return;
+    if (loadVersion !== liveLoadVersion) return;
     liveCandles = payload.candles || [];
     liveDataSource = payload.source || 'Live market data';
     loadedLiveInstrument = pairSelect.value;
@@ -478,110 +434,38 @@ async function loadLiveCandles() {
     if (loadVersion === liveLoadVersion) {
       document.querySelector('#live-feed-status').textContent = error.message || 'Live market data is unavailable.';
       showToast(error.message || 'Could not connect to the live market feed.');
-      if (pairSelect.value !== 'BTC/USDT' && inputMode === 'live') {
+      if (pairSelect.value !== 'BTC/USDT') {
         livePollTimer = setTimeout(() => loadLiveCandles(), 30000);
       }
     }
   } finally {
     liveLoading = false;
-    if (pendingLiveReload && inputMode === 'live') loadLiveCandles();
+    if (pendingLiveReload) loadLiveCandles();
   }
 }
 
-function setInputMode(mode, load = true) {
+function refreshLiveData(load = true) {
   closeMobileAnalysisSheet();
-  const nextMode = mode === 'live' ? 'live' : 'screenshot';
   if (loadedLiveInstrument !== pairSelect.value) {
     liveCandles = [];
     document.querySelector('#live-price').textContent = `Loading ${pairSelect.value}…`;
   }
-  if (nextMode !== inputMode && nextMode === 'live') {
-    screenshotSizingDefaults = {
-      stopDistance: document.querySelector('#stop-distance').value,
-      pipValue: document.querySelector('#pip-value').value,
-    };
-  } else if (nextMode !== inputMode && inputMode === 'live' && screenshotSizingDefaults) {
-    document.querySelector('#stop-distance').value = screenshotSizingDefaults.stopDistance;
-    document.querySelector('#pip-value').value = screenshotSizingDefaults.pipValue;
-    screenshotSizingDefaults = null;
-  }
-  inputMode = nextMode;
   currentAnalysis = null;
   document.querySelector('#analysis-result').classList.add('hidden');
   document.querySelector('#empty-preview').classList.remove('hidden');
   liveLoadVersion += 1;
   pendingLiveReload = false;
   updateChartControls();
-  if (inputMode === 'live' && load) loadLiveCandles();
+  if (load) loadLiveCandles();
   else closeLiveStream();
   const empty = document.querySelector('#empty-preview');
-  empty.querySelector('p').textContent = inputMode === 'live'
-    ? `Select Analyze live ${pairSelect.value} to read current market candles and build a rule-based plan.`
-    : 'Upload a chart screenshot to receive a structured read of its visible levels and setup.';
+  empty.querySelector('p').textContent = `Select a horizon and analyze live ${pairSelect.value} candles.`;
 }
 
-function addChartCard(timeframe = '1H') {
-  if (chartEntries.length >= 1) return;
-  const id = nextChartId++;
-  const card = document.createElement('div');
-  card.className = 'chart-input-card';
-  card.innerHTML = `<div class="chart-card-head"><label><span>SCREENSHOT TIMEFRAME</span><div class="select-wrap"><select class="chart-timeframe" aria-label="Screenshot timeframe">${chartTimeframes.map(value => `<option value="${value}"${value === timeframe ? ' selected' : ''}>${value}</option>`).join('')}</select><span>⌄</span></div></label></div><label class="dropzone chart-dropzone" for="chart-file-${id}"><input id="chart-file-${id}" class="chart-file" type="file" accept="image/png,image/jpeg,image/webp" hidden><div class="upload-visual chart-visual"><div class="upload-arrow">↑</div></div><div class="drop-copy chart-drop-copy"><b>Drop a chart screenshot here</b><span>or <u>choose an image</u> from your device</span></div><div class="file-meta"><span>Selected timeframe</span><span>MAX 4 MB</span></div></label>`;
-  const entry = {id, card, file: null, previewUrl: null, timeframe};
-  chartEntries.push(entry);
-  chartList.append(card);
-
-  const input = card.querySelector('.chart-file');
-  const dropzone = card.querySelector('.chart-dropzone');
-  input.addEventListener('change', () => {
-    setChartFile(entry, input.files[0]);
-    input.value = '';
-  });
-  ['dragenter', 'dragover'].forEach(type => dropzone.addEventListener(type, event => {
-    event.preventDefault();
-    dropzone.classList.add('dragging');
-  }));
-  ['dragleave', 'drop'].forEach(type => dropzone.addEventListener(type, event => {
-    event.preventDefault();
-    dropzone.classList.remove('dragging');
-  }));
-  dropzone.addEventListener('drop', event => setChartFile(entry, event.dataTransfer.files[0]));
-  card.querySelector('.chart-timeframe').addEventListener('change', event => {
-    entry.timeframe = event.target.value;
-    if (entry.file) card.querySelector('.file-meta span:first-child').textContent = `${entry.timeframe} screenshot`;
-  });
-  updateChartControls();
-}
-
-function setChartFile(entry, file) {
-  if (!file) return;
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-    showToast('Choose a PNG, JPG or WEBP chart screenshot.');
-    return;
-  }
-  if (file.size > 4 * 1024 * 1024) {
-    showToast('Keep the screenshot under 4 MB.');
-    return;
-  }
-  entry.file = file;
-  if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
-  entry.previewUrl = URL.createObjectURL(file);
-  const visual = entry.card.querySelector('.chart-visual');
-  const copy = entry.card.querySelector('.chart-drop-copy');
-  visual.style.background = `center / cover no-repeat url("${entry.previewUrl}")`;
-  visual.classList.add('has-preview');
-  copy.innerHTML = `<b>${escapeHtml(file.name)}</b><span>${(file.size / 1024 / 1024).toFixed(2)} MB · <u>change image</u></span>`;
-  entry.card.querySelector('.file-meta span:first-child').textContent = `${entry.timeframe} screenshot`;
-  updateChartControls();
-}
-
-addChartCard('1H');
-
-document.querySelector('#live-mode-tab').addEventListener('click', () => setInputMode('live'));
-document.querySelector('#screenshot-mode-tab').addEventListener('click', () => setInputMode('screenshot'));
 document.querySelector('#trading-style').addEventListener('change', () => { updateHorizonPicker(); updateChartControls(); });
 pairSelect.addEventListener('change', () => {
   updatePairPicker();
-  setInputMode('live');
+  refreshLiveData();
 });
 document.querySelector('#live-timeframe').addEventListener('change', () => {
   liveCandles = [];
@@ -596,21 +480,20 @@ document.querySelector('#live-timeframe').addEventListener('change', () => {
 });
 window.addEventListener('resize', drawLiveChart);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && inputMode === 'live' && !liveSocket && !liveLoading) loadLiveCandles();
+  if (document.visibilityState === 'visible' && !liveSocket && !liveLoading) loadLiveCandles();
 });
-setInputMode('live');
+refreshLiveData();
 
 async function checkServer() {
   try {
     const response = await fetch('/api/health');
     healthChecked = true;
     serverReachable = response.ok;
-    healthStatus = await response.json();
+    await response.json();
     updateApiBadge();
   } catch {
     healthChecked = true;
     serverReachable = false;
-    healthStatus = null;
     apiStatus.innerHTML = '<i></i> SERVER OFFLINE';
     apiStatus.classList.remove('api-ready');
     apiStatus.title = 'Run python3 server.py to start Boma.';
@@ -662,7 +545,7 @@ function renderAnalysis(data) {
   setText('#second-target', `Target 2 · ${data.take_profit_2 || '—'}`);
   setText('#third-target', `Target 3 · ${data.take_profit_3 || 'Not justified'}`);
   setText('#risk-reward', data.risk_reward);
-  if (inputMode === 'live' && data.tradeable_setup) {
+  if (data.tradeable_setup) {
     const entryLow = Number(String(data.entry_low).replaceAll(',', ''));
     const entryHigh = Number(String(data.entry_high).replaceAll(',', ''));
     const stop = Number(String(data.stop_loss).replaceAll(',', ''));
@@ -719,7 +602,7 @@ function openTradeTicket() {
   document.querySelector('#trade-live-confirm').checked = false;
   document.querySelector('#trade-data-note').textContent = data.data_source
     ? `Analysis source: ${data.data_source}. Verify its quote and the exact symbol on your Exness terminal; broker prices, spreads, and fills can differ.`
-    : 'This plan came from a screenshot and may be stale. Verify the live Exness quote, symbol, and levels in MetaTrader before sending.';
+    : 'Confirm the latest quote, symbol, and levels in MetaTrader before sending.';
   document.querySelector('#trade-status').textContent = 'Review all fields. No order has been sent.';
   const platform = document.querySelector('#trade-platform').value;
   document.querySelector('#trade-confirm-button').disabled = false;
@@ -887,79 +770,33 @@ restoreAccount();
 
 analyzeButton.addEventListener('click', async () => {
   if (analysisPending || analyzeButton.disabled) return;
-  if (inputMode === 'live') {
-    analysisPending = true;
-    openMobileAnalysisProgress();
-    updateChartControls();
-    const analyzeLabel = analyzeButton.querySelector('span:first-child');
-    const analysisStartedAt = Date.now();
-    const progressTimer = setInterval(() => {
-      const elapsedSeconds = Math.floor((Date.now() - analysisStartedAt) / 1000);
-      analyzeLabel.textContent = `Reading live candles · ${elapsedSeconds}s`;
-    }, 1000);
-    try {
-      const response = await fetch('/api/analyze/live', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          instrument: pairSelect.value, timeframe: document.querySelector('#live-timeframe').value,
-          trading_style: document.querySelector('#trading-style').value,
-          balance: document.querySelector('#balance').value, currency: document.querySelector('#currency').value,
-          risk_percent: document.querySelector('#risk').value, stop_distance: document.querySelector('#stop-distance').value,
-          pip_value: document.querySelector('#pip-value').value,
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || `Could not analyze live ${pairSelect.value} candles.`);
-      renderAnalysis(payload.analysis);
-      showToast(`Live ${pairSelect.value} analysis is ready. Verify the levels on your broker or exchange.`);
-    } catch (error) {
-      closeMobileAnalysisProgress();
-      showToast(error.message || `Could not analyze live ${pairSelect.value} candles.`);
-    } finally {
-      clearInterval(progressTimer);
-      analysisPending = false;
-      updateChartControls();
-    }
-    return;
-  }
-  const charts = chartEntries.filter(entry => entry.file);
-  if (!charts.length) return;
-  const form = new FormData();
-  charts.forEach(entry => form.append('images', entry.file, entry.file.name));
-  form.append('timeframes', JSON.stringify(charts.map(entry => entry.timeframe)));
-  form.append('instrument', document.querySelector('#pair').value);
-  form.append('trading_style', document.querySelector('#trading-style').value);
-  form.append('analysis_method', document.querySelector('#analysis-method').value);
-  form.append('balance', document.querySelector('#balance').value);
-  form.append('currency', document.querySelector('#currency').value);
-  form.append('risk_percent', document.querySelector('#risk').value);
-  form.append('stop_distance', document.querySelector('#stop-distance').value);
-  form.append('pip_value', document.querySelector('#pip-value').value);
   analysisPending = true;
   openMobileAnalysisProgress();
   updateChartControls();
   const analyzeLabel = analyzeButton.querySelector('span:first-child');
   const analysisStartedAt = Date.now();
-  analyzeLabel.textContent = 'Analyzing chart…';
   const progressTimer = setInterval(() => {
     const elapsedSeconds = Math.floor((Date.now() - analysisStartedAt) / 1000);
-    analyzeLabel.textContent = `Analyzing chart · ${elapsedSeconds}s`;
+    analyzeLabel.textContent = `Reading live candles · ${elapsedSeconds}s`;
   }, 1000);
   try {
-    const response = await fetch('/api/analyze', {method: 'POST', body: form});
-    const responseText = await response.text();
-    let payload;
-    try {
-      payload = JSON.parse(responseText);
-    } catch {
-      throw new Error(`The deployed server returned an unexpected response (HTTP ${response.status}). Check the Vercel Function logs.`);
-    }
-    if (!response.ok) throw new Error(payload.error || 'Could not analyze the screenshot.');
+    const response = await fetch('/api/analyze/live', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        instrument: pairSelect.value, timeframe: document.querySelector('#live-timeframe').value,
+        trading_style: document.querySelector('#trading-style').value,
+        balance: document.querySelector('#balance').value, currency: document.querySelector('#currency').value,
+        risk_percent: document.querySelector('#risk').value, stop_distance: document.querySelector('#stop-distance').value,
+        pip_value: document.querySelector('#pip-value').value,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || `Could not analyze live ${pairSelect.value} candles.`);
     renderAnalysis(payload.analysis);
-    showToast('Chart analysis is ready. Review the levels before trading.');
+    showToast(`Live ${pairSelect.value} analysis is ready. Verify the levels on your broker or exchange.`);
   } catch (error) {
     closeMobileAnalysisProgress();
-    showToast(error.message || 'Could not reach Boma. Check that the server is running.');
+    showToast(error.message || `Could not analyze live ${pairSelect.value} candles.`);
   } finally {
     clearInterval(progressTimer);
     analysisPending = false;
@@ -1155,17 +992,16 @@ function updateSizing() {
   const pipValue = Math.max(0, Number(document.querySelector('#pip-value').value) || 0);
   const currency = document.querySelector('#currency').value;
   const amount = balance * risk / 100;
-  const liveMode = inputMode === 'live';
-  const liveBtcUsdt = liveMode && pairSelect.value === 'BTC/USDT';
+  const liveBtcUsdt = pairSelect.value === 'BTC/USDT';
   const size = liveBtcUsdt ? (currency === 'USD' && stop ? amount / stop : 0) : (stop && pipValue ? amount / (stop * pipValue) : 0);
   document.querySelector('#currency-label').textContent = currency;
   document.querySelector('#pip-currency').textContent = currency;
   document.querySelector('#lot-size').innerHTML = liveBtcUsdt
     ? `${currency === 'USD' ? size.toFixed(6) : '—'} <small>BTC</small>`
     : `${size.toFixed(2)} <small>lots</small>`;
-  document.querySelector('#pip-help').textContent = liveMode
-    ? liveBtcUsdt ? currency === 'USD' ? 'USD risk amount ÷ stop distance in USDT' : 'Switch account currency to USD to estimate BTC size' : 'Risk amount ÷ stop pips ÷ your pip value per lot'
-    : 'Using your pip value per standard lot';
+  document.querySelector('#pip-help').textContent = liveBtcUsdt
+    ? currency === 'USD' ? 'USD risk amount ÷ stop distance in USDT' : 'Switch account currency to USD to estimate BTC size'
+    : 'Risk amount ÷ stop pips ÷ your pip value per lot';
   document.querySelector('#risk-amount').textContent = `${currency} ${amount.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 }
 ['balance', 'risk', 'stop-distance', 'pip-value'].forEach(id => document.querySelector(`#${id}`).addEventListener('input', updateSizing));

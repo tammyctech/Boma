@@ -90,13 +90,13 @@ a { color: inherit; }
 .session-chip small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(350px, .82fr) minmax(480px, 1.18fr); align-items: start; gap: 16px; }
 .panel { min-width: 0; padding: 21px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: none; }
-.upload-panel, .insight-panel { min-height: 430px; }
+.market-panel, .insight-panel { min-height: 430px; }
 .panel-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 17px; }
 .section-kicker { color: #737f74; font: 500 12px var(--mono); letter-spacing: 1px; }
 .section-kicker span { padding: 0 3px; color: #b4bcb2; }
 .panel h2, .journal-header h2 { margin: 10px 0 0; color: var(--ink); font: 650 17px/1.25 var(--display); letter-spacing: -.45px; }
 .help-button { display: grid; width: 24px; height: 24px; flex: 0 0 24px; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--muted); font: 500 13px var(--mono); cursor: help; }
-.upload-controls { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 9px 11px; margin-top: 15px; }
+.market-controls { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 9px 11px; margin-top: 15px; }
 .field-label, .strategy-selects label > span, .strategy-selects .trade-horizon-field > span, .calc-inputs label > span { color: #6d796e; font: 500 12px var(--mono); letter-spacing: .55px; }
 .select-wrap { position: relative; min-width: 0; height: 37px; }
 .select-wrap select { appearance: none; width: 100%; height: 100%; padding: 0 30px 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-soft); font: 500 13px var(--sans); cursor: pointer; }
@@ -227,7 +227,7 @@ footer a { color: var(--green); }
 @media (max-width: 900px) {
   .main-content { padding-right: 24px; padding-left: 24px; }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
-  .upload-panel, .insight-panel { min-height: 0; }
+  .market-panel, .insight-panel { min-height: 0; }
   .page-intro { padding-top: 27px; }
   .empty-preview { min-height: 230px; }
 }

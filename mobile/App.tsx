@@ -1,10 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  ActivityIndicator, Alert, Animated, Image, KeyboardAvoidingView, Modal, Platform,
+  ActivityIndicator, Alert, Animated, KeyboardAvoidingView, Modal, Platform,
   Pressable, RefreshControl, ScrollView, StatusBar as NativeStatusBar,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
@@ -18,10 +16,8 @@ const C = {
 const API_KEY = 'boma.mobile.apiBase.v1';
 const JOURNAL_KEY = 'boma.mobile.journal.v1';
 const PAIRS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'BTC/USD', 'BTC/USDT'];
-const SCREEN_TIMES = ['10s', '1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 const LIVE_TIMES = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 const HORIZONS = ['Scalping', 'Day trading', 'Swing trading', 'Position trading'];
-const METHODS = ['Price action', 'Support and resistance', 'Trend following', 'Breakout trading', 'Smart Money Concepts (SMC)', 'Indicator-based'];
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'NGN'];
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number; closed?: boolean };
@@ -87,17 +83,14 @@ export default function App() {
   const [ticketSubmitting, setTicketSubmitting] = useState(false);
   const [apiBase, setApiBase] = useState('');
   const [apiState, setApiState] = useState<'unset' | 'checking' | 'ready' | 'offline'>('unset');
-  const [mode, setMode] = useState<'screenshot' | 'live'>('screenshot');
   const [pair, setPair] = useState('BTC/USDT');
   const [timeframe, setTimeframe] = useState('1H');
   const [horizon, setHorizon] = useState('');
-  const [method, setMethod] = useState('Price action');
   const [currency, setCurrency] = useState('USD');
   const [balance, setBalance] = useState('10000');
   const [riskPercent, setRiskPercent] = useState('1');
   const [stopDistance, setStopDistance] = useState('250');
   const [pipValue, setPipValue] = useState('10');
-  const [image, setImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -173,45 +166,20 @@ export default function App() {
   }, [apiBase, pair, timeframe]);
 
   useEffect(() => {
-    if (mode !== 'live' || !apiBase) return;
+    if (!apiBase) return;
     loadMarket();
     const timer = setInterval(() => loadMarket(true), 20000);
     return () => clearInterval(timer);
-  }, [mode, apiBase, loadMarket]);
+  }, [apiBase, loadMarket]);
 
   const riskAmount = (Number(balance) || 0) * (Number(riskPercent) || 0) / 100;
-  const isBtcSpot = mode === 'live' && pair === 'BTC/USDT';
+  const isBtcSpot = pair === 'BTC/USDT';
   const positionSize = useMemo(() => {
     const stop = Number(stopDistance) || 0, pip = Number(pipValue) || 0;
     if (!stop) return 0;
     return isBtcSpot ? currency === 'USD' ? riskAmount / stop : 0 : pip ? riskAmount / (stop * pip) : 0;
   }, [riskAmount, stopDistance, pipValue, isBtcSpot, currency]);
 
-  async function pickImage(camera = false) {
-    const permission = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) { Alert.alert('Permission needed', camera ? 'Allow camera access to capture a chart.' : 'Allow photo access to choose a chart screenshot.'); return; }
-    const result = camera
-      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
-    if (!result.canceled && result.assets[0]) {
-      const picked = result.assets[0];
-      try {
-        const resize = Math.max(picked.width, picked.height) > 2200
-          ? [{ resize: picked.width >= picked.height ? { width: 2200 } : { height: 2200 } }]
-          : [];
-        const compressed = await manipulateAsync(picked.uri, resize, { compress: 0.82, format: SaveFormat.JPEG });
-        setImage({ ...picked, uri: compressed.uri, width: compressed.width, height: compressed.height, mimeType: 'image/jpeg', fileName: 'boma-chart.jpg' });
-        setAnalysis(null);
-      } catch { Alert.alert('Could not prepare image', 'Choose another chart screenshot and try again.'); }
-    }
-  }
-  function promptPickImage() {
-    Alert.alert('Add chart screenshot', 'Choose where to get the chart image.', [
-      { text: 'Photo library', onPress: () => pickImage(false) },
-      { text: 'Take photo', onPress: () => pickImage(true) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }
   function openTradeTicket() {
     if (!analysis?.tradeable_setup) return;
     const lowText = numericPrice(analysis.entry_low);
@@ -220,7 +188,7 @@ export default function App() {
     const high = highText ? Number(highText) : Number.NaN;
     const entry = Number.isFinite(low) && Number.isFinite(high) ? (low + high) / 2 : low;
     const targets = [analysis.take_profit_1, analysis.take_profit_2, analysis.take_profit_3];
-    const suggestedLots = mode === 'live' && pair === 'BTC/USDT' ? '0.01' : positionSize > 0 ? positionSize.toFixed(3) : '0.01';
+    const suggestedLots = pair === 'BTC/USDT' ? '0.01' : positionSize > 0 ? positionSize.toFixed(3) : '0.01';
     setTicketPlatform('MT5'); setTicketPlatformOpen(false); setTicketOrderType('MARKET'); setTicketTargetChoice(1);
     setTicketSymbol((analysis.instrument_selected || pair).replaceAll('/', ''));
     setTicketLots(suggestedLots); setTicketEntry(Number.isFinite(entry) ? String(entry) : '');
@@ -300,24 +268,12 @@ export default function App() {
   }
   async function analyze() {
     if (!apiBase) { Alert.alert('Boma is unavailable', 'Check your internet connection and try again.'); return; }
-    if (mode === 'screenshot' && !image) { Alert.alert('Add a screenshot', 'Choose one chart image before starting analysis.'); return; }
     setLoading(true); setAnalysis(null); setAnalysisSheetOpen(true); setTradeTicketOpen(false);
     try {
-      let response: Response;
-      if (mode === 'live') {
-        response = await fetch(`${apiBase}/api/analyze/live`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ instrument: pair, timeframe, trading_style: horizon, balance: Number(balance), currency, risk_percent: Number(riskPercent), stop_distance: Number(stopDistance), pip_value: Number(pipValue) }),
-        });
-      } else {
-        const form = new FormData();
-        form.append('image', { uri: image!.uri, name: image!.fileName || 'chart.jpg', type: image!.mimeType || 'image/jpeg' } as any);
-        form.append('instrument', pair); form.append('timeframes', JSON.stringify([timeframe]));
-        form.append('trading_style', horizon); form.append('analysis_method', method);
-        form.append('balance', balance); form.append('currency', currency); form.append('risk_percent', riskPercent);
-        form.append('stop_distance', stopDistance); form.append('pip_value', pipValue);
-        response = await fetch(`${apiBase}/api/analyze`, { method: 'POST', body: form });
-      }
+      const response = await fetch(`${apiBase}/api/analyze/live`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instrument: pair, timeframe, trading_style: horizon, balance: Number(balance), currency, risk_percent: Number(riskPercent), stop_distance: Number(stopDistance), pip_value: Number(pipValue) }),
+      });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Analysis could not be completed.');
       const result = payload.analysis as Analysis;
@@ -390,34 +346,26 @@ export default function App() {
         <Pressable onPress={()=>setTab('Account')} style={s.accountHeaderButton} accessibilityRole="button"><Text style={s.accountHeaderText}>Account</Text></Pressable>
       </View>
 
-      <ScrollView style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={tab === 'Analysis' && mode === 'live' ? <RefreshControl refreshing={marketBusy} onRefresh={() => loadMarket()} tintColor={C.green}/> : undefined}>
+      <ScrollView style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={tab === 'Analysis' ? <RefreshControl refreshing={marketBusy} onRefresh={() => loadMarket()} tintColor={C.green}/> : undefined}>
         {tab === 'Analysis' && <>
           <View style={s.eyebrow}><Text style={s.eyebrowText}>BOMA  /  CHART DESK</Text><View style={[s.statusDot,{backgroundColor:apiState==='ready'?'#668b5d':apiState==='offline'?'#b26559':'#c6a763'}]}/><Text style={s.statusText}>{apiState === 'ready' ? 'CONNECTED' : apiState === 'offline' ? 'OFFLINE' : apiState === 'checking' ? 'CHECKING' : 'SET API'}</Text></View>
           <Text style={s.hero}>A clearer read<Text style={{color:C.greenText}}>{'\n'}before the trade.</Text></Text>
 
-          <View style={s.segmented}><Pressable onPress={() => { setMode('screenshot'); setAnalysis(null); }} style={[s.segment,mode==='screenshot'&&s.segmentActive]}><Text style={[s.segmentText,mode==='screenshot'&&s.segmentTextActive]}>Screenshot</Text></Pressable><Pressable onPress={() => { setMode('live'); setAnalysis(null); }} style={[s.segment,mode==='live'&&s.segmentActive]}><Text style={[s.segmentText,mode==='live'&&s.segmentTextActive]}>Live chart</Text></Pressable></View>
-
           <Card style={s.inputCard}>
-            <Label>01 · CHART INPUT</Label>
-            {mode === 'live' ? <>
+            <Label>01 · LIVE MARKET</Label>
               <View style={s.liveHead}><View><Text style={s.liveTag}>●  LIVE MARKET DATA</Text><Text style={s.livePrice}>{candles.length ? money(candles[candles.length-1].close, pair.includes('USDT') ? 'USD' : 'USD') : '—'}</Text></View><Text style={s.feedText}>{source || 'Market feed'}</Text></View>
               <MiniChart candles={candles}/>
               <Text style={s.smallNote}>{candles.length ? 'Candles can still be forming · swipe down to refresh' : marketBusy ? 'Loading candles…' : 'Pull down to load live candles'}</Text>
-            </> : <Pressable onPress={promptPickImage} style={s.dropzone}>
-              {image ? <><Image source={{uri:image.uri}} style={s.imagePreview} resizeMode="contain"/><View style={s.imageMeta}><Text style={s.imageName} numberOfLines={1}>{image.fileName || 'Chart screenshot'}</Text><Pressable onPress={() => {setImage(null);setAnalysis(null);}} hitSlop={8}><Text style={s.removeImage}>Remove</Text></Pressable></View></> : <><View style={s.uploadIcon}><Text style={s.uploadIconText}>＋</Text></View><Text style={s.dropTitle}>Choose a chart screenshot</Text><Text style={s.dropSub}>PNG, JPG or WEBP · up to 4 MB</Text></>}
-            </Pressable>}
             <Label style={{marginTop:18}}>TRADING PAIR</Label>
             <Pressable onPress={()=>setPairPickerOpen(true)} accessibilityRole="button" accessibilityLabel={`Trading pair ${pairTitle(pair)}. Open pair list.`} accessibilityHint="Opens a list of available markets from the bottom of the screen." style={s.pairSelectTrigger}>
               <View style={s.pairSelectLeading}><View style={s.pairSelectIcon}><Text style={s.pairSelectIconText}>{initials(pair)}</Text></View><View><Text style={s.pairSelectName}>{pairTitle(pair)}</Text><Text style={s.pairSelectMarket}>{pairMarket(pair)}</Text></View></View><Text style={s.pairSelectChevron}>⌄</Text>
             </Pressable>
             <Label style={{marginTop:17}}>TIMEFRAME</Label>
-            <ChoiceRow values={mode === 'live' ? LIVE_TIMES : SCREEN_TIMES} value={timeframe} onChange={(value) => {setTimeframe(value);setAnalysis(null);}}/>
+            <ChoiceRow values={LIVE_TIMES} value={timeframe} onChange={(value) => {setTimeframe(value);setAnalysis(null);}}/>
             <Label style={{marginTop:17}}>TRADE HORIZON</Label>
             <Pressable onPress={()=>setHorizonPickerOpen(true)} accessibilityRole="button" accessibilityLabel={`${horizon ? `Trade horizon ${horizon}` : 'Choose trade horizon'}. Open horizon list.`} accessibilityHint="Opens the trade horizon choices from the bottom." style={s.horizonSelectTrigger}><Text style={[s.horizonSelectText,!horizon&&s.horizonPlaceholder]}>{horizon||'Choose horizon'}</Text><Text style={s.pairSelectChevron}>⌄</Text></Pressable>
-            {mode === 'screenshot' && <><Label style={{marginTop:17}}>ANALYSIS METHOD</Label><ChoiceRow values={METHODS} value={method} onChange={setMethod} compact/></>}
-            {mode === 'live' && <Text style={s.smallNote}>EMA · RSI · market structure</Text>}
-            <Button onPress={analyze} disabled={loading || !horizon || (mode==='screenshot'&&!image)} style={{marginTop:18}}>{loading ? 'Reading the chart…' : 'Analyze chart  ↗'}</Button>
-            <Text style={s.privacyText}>{mode === 'screenshot' ? 'Image sent only when analyzed.' : 'Quotes may differ from your broker.'}</Text>
+            <Button onPress={analyze} disabled={loading || !horizon} style={{marginTop:18}}>{loading ? 'Reading the chart…' : 'Analyze chart  ↗'}</Button>
+            <Text style={s.privacyText}>Quotes may differ from your broker.</Text>
           </Card>
           {loading && <Card style={s.progressCard}><ActivityIndicator color={C.green}/><View style={{flex:1}}><Text style={s.progressTitle}>Reading the chart</Text><Text style={s.smallNote}>Checking structure, direction, and key levels…</Text></View></Card>}
           <Text style={s.disclaimer}>Educational market information only. Confidence describes chart clarity, not the probability of profit. Verify prices and risk assumptions independently.</Text>
@@ -549,8 +497,7 @@ const s = StyleSheet.create({
   app:{flex:1,backgroundColor:C.paper},authPage:{flex:1,backgroundColor:C.white},authKeyboard:{flex:1},authContent:{flexGrow:1,width:'100%',maxWidth:520,alignSelf:'center',backgroundColor:C.white},authHero:{minHeight:315,paddingHorizontal:27,paddingTop:27,paddingBottom:23,backgroundColor:C.darkGreen},authBrand:{flexDirection:'row',alignItems:'center',gap:9,marginBottom:28},authBrandMark:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:'#526753'},authBrandMarkText:{color:'#F5F5EF',fontSize:20,fontWeight:'700'},authBrandWord:{color:'#F5F5EF',fontSize:21,fontWeight:'800',letterSpacing:-1},authBrandDot:{color:'#A9BC9F'},authEyebrow:{color:'#AAB9A7',fontSize:11,fontWeight:'600',letterSpacing:1},authTitle:{marginTop:12,color:'#FFFFFF',fontSize:29,lineHeight:34,fontWeight:'600',letterSpacing:-.8},authCopy:{maxWidth:360,marginTop:10,color:'#D2DBD0',fontSize:14,lineHeight:22},authHeroNote:{flexDirection:'row',alignItems:'flex-start',gap:12,marginTop:20,paddingTop:14,borderTopWidth:1,borderTopColor:'#FFFFFF28'},authHeroNumber:{color:'#B6C7AC',fontSize:12},authHeroNoteText:{color:'#E3E9E1',fontSize:12,lineHeight:19},authFormPanel:{flexGrow:1,paddingHorizontal:27,paddingTop:27,paddingBottom:23,backgroundColor:C.white},authFormOverline:{color:C.muted,fontSize:11,fontWeight:'600',letterSpacing:1},authFormTitle:{marginTop:22,color:C.ink,fontSize:25,lineHeight:31,fontWeight:'600',letterSpacing:-.7},authFormDescription:{marginTop:5,color:C.muted,fontSize:13,lineHeight:20},authFields:{marginTop:22},passwordToggle:{width:36,height:36,alignItems:'center',justifyContent:'center',marginRight:-5},passwordEye:{width:18,height:11,alignItems:'center',justifyContent:'center',borderWidth:1.4,borderColor:C.muted,borderRadius:10},passwordPupil:{width:4,height:4,borderRadius:2,backgroundColor:C.muted},passwordSlash:{position:'absolute',width:22,height:1.5,backgroundColor:C.muted,transform:[{rotate:'42deg'}]},authButtonWrap:{marginTop:5,borderRadius:7},authButton:{overflow:'hidden'},authSwitch:{alignSelf:'center',paddingVertical:13},authSwitchText:{color:C.greenText,fontSize:13,fontWeight:'600'},authStatus:{marginTop:5,padding:10,borderWidth:1,borderColor:C.line,borderRadius:5,backgroundColor:C.paper,color:C.muted,fontSize:13,lineHeight:19},authFooter:{marginTop:'auto',paddingTop:20,color:C.faint,fontSize:10,lineHeight:16,letterSpacing:.7},loadingPage:{flex:1,alignItems:'center',justifyContent:'center',gap:12,backgroundColor:C.paper},
   header:{height:56,paddingHorizontal:20,flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:C.paper},brandLine:{flexDirection:'row',alignItems:'center',gap:8},brandMark:{width:30,height:30,borderRadius:8,backgroundColor:C.darkGreen,alignItems:'center',justifyContent:'center'},brandMarkText:{fontSize:19,fontWeight:'700',color:'#F5F5EF'},brand:{fontSize:21,fontWeight:'800',letterSpacing:-1,color:C.ink},accountHeaderButton:{minHeight:36,paddingHorizontal:12,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:C.white,borderWidth:1,borderColor:C.line},accountHeaderText:{color:C.green,fontSize:13,fontWeight:'700'},accountEmailText:{marginTop:12,color:C.ink,fontSize:15,fontWeight:'600'},
   scroll:{flex:1},content:{paddingHorizontal:18,paddingTop:16,paddingBottom:30},eyebrow:{flexDirection:'row',alignItems:'center',gap:7,marginBottom:12},eyebrowText:{color:C.muted,fontSize:12,fontWeight:'600',letterSpacing:1.1},statusDot:{width:6,height:6,borderRadius:3,marginLeft:'auto'},statusText:{fontSize:11,letterSpacing:.7,color:C.muted},hero:{color:C.ink,fontSize:35,lineHeight:39,fontWeight:'600',letterSpacing:-1.6},heroSub:{marginTop:8,marginBottom:19,color:C.muted,fontSize:15,lineHeight:20},pageTitle:{marginTop:12,color:C.ink,fontSize:32,fontWeight:'600',letterSpacing:-1.1},
-  segmented:{height:42,flexDirection:'row',padding:3,marginBottom:14,borderRadius:8,backgroundColor:'#E9ECE6'},segment:{flex:1,alignItems:'center',justifyContent:'center',borderRadius:6},segmentActive:{backgroundColor:C.white,shadowColor:'#273428',shadowOpacity:.07,shadowRadius:5,shadowOffset:{width:0,height:2},elevation:2},segmentText:{fontSize:14,color:C.muted},segmentTextActive:{fontWeight:'600',color:C.ink},card:{backgroundColor:C.white,borderWidth:1,borderColor:C.line,borderRadius:11,padding:15,marginBottom:13,shadowColor:'#263529',shadowOpacity:.025,shadowRadius:8,shadowOffset:{width:0,height:2},elevation:1},inputCard:{padding:14},label:{color:C.muted,fontSize:11,fontWeight:'600',letterSpacing:.8},
-  dropzone:{minHeight:160,marginTop:12,borderWidth:1,borderStyle:'dashed',borderColor:'#D5DDD2',borderRadius:8,alignItems:'center',justifyContent:'center',padding:12,backgroundColor:'#F9FAF8'},uploadIcon:{width:37,height:37,borderRadius:11,backgroundColor:C.greenSoft,alignItems:'center',justifyContent:'center',marginBottom:9},uploadIconText:{fontSize:23,color:C.greenText,lineHeight:26},dropTitle:{fontSize:14,fontWeight:'600',color:C.ink},dropSub:{marginTop:5,fontSize:13,color:C.faint},imagePreview:{width:'100%',height:145,borderRadius:5},imageMeta:{width:'100%',flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginTop:8},imageName:{flex:1,fontSize:13,color:C.ink},removeImage:{color:C.red,fontSize:13,marginLeft:8},
+  card:{backgroundColor:C.white,borderWidth:1,borderColor:C.line,borderRadius:11,padding:15,marginBottom:13,shadowColor:'#263529',shadowOpacity:.025,shadowRadius:8,shadowOffset:{width:0,height:2},elevation:1},inputCard:{padding:14},label:{color:C.muted,fontSize:11,fontWeight:'600',letterSpacing:.8},
   choiceRow:{gap:7,paddingTop:8,paddingBottom:2},choice:{minHeight:32,paddingHorizontal:12,alignItems:'center',justifyContent:'center',borderRadius:6,borderWidth:1,borderColor:C.line,backgroundColor:C.white},choiceCompact:{paddingHorizontal:10},choiceSelected:{backgroundColor:C.greenSoft,borderColor:'#C8D8C3'},choiceText:{fontSize:13,color:C.muted},choiceTextSelected:{color:C.green,fontWeight:'600'},button:{minHeight:45,alignItems:'center',justifyContent:'center',paddingHorizontal:16,borderRadius:7,backgroundColor:C.green},buttonCompact:{minHeight:40,paddingHorizontal:14},buttonDisabled:{opacity:.45},buttonPressed:{backgroundColor:'#314A35'},buttonText:{fontSize:14,fontWeight:'600',color:C.white},privacyText:{marginTop:9,textAlign:'center',color:C.faint,fontSize:12,lineHeight:18},smallNote:{color:C.muted,fontSize:12,lineHeight:19},
   liveHead:{flexDirection:'row',alignItems:'flex-start',justifyContent:'space-between',marginTop:15,marginBottom:10},liveTag:{color:C.greenText,fontSize:11,fontWeight:'600',letterSpacing:.5},livePrice:{marginTop:5,color:C.ink,fontSize:19,fontWeight:'600',fontVariant:['tabular-nums']},feedText:{maxWidth:120,textAlign:'right',color:C.faint,fontSize:11,lineHeight:15},chartBox:{height:210,padding:11,overflow:'hidden',borderWidth:1,borderColor:'#D7DFD3',borderRadius:7,backgroundColor:'#FFFFFF'},chartLabels:{flexDirection:'row',justifyContent:'space-between'},chartPair:{color:C.ink,fontSize:11,fontWeight:'700',letterSpacing:.55},chartTime:{color:C.muted,fontSize:11,fontWeight:'600'},chartPlot:{height:160,marginTop:8,position:'relative',flexDirection:'row',alignItems:'stretch',borderBottomWidth:1,borderBottomColor:'#CBD5C8'},chartGridLine:{position:'absolute',right:0,left:0,height:1,backgroundColor:'#E8EDE6'},candleSlot:{flex:1,position:'relative',zIndex:1},wick:{position:'absolute',left:'43%',width:2.5,borderRadius:2},candleBody:{position:'absolute',left:'12%',right:'12%',minHeight:4,borderRadius:2,borderWidth:1},
   progressCard:{flexDirection:'row',alignItems:'center',gap:13,padding:14},progressTitle:{color:C.ink,fontSize:14,fontWeight:'600',marginBottom:3},resultCard:{padding:13},resultHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:12},resultPair:{flexDirection:'row',alignItems:'center',gap:8},pairIcon:{width:34,height:34,borderRadius:10,backgroundColor:C.greenSoft,alignItems:'center',justifyContent:'center'},pairIconText:{fontSize:14,fontWeight:'700',color:C.greenText},resultPairText:{fontSize:14,fontWeight:'700',color:C.ink},clarity:{fontSize:11,color:C.muted,letterSpacing:.5},signalBox:{padding:12,borderWidth:1,borderColor:'#DFE7DD',borderRadius:8,backgroundColor:'#F7F9F6'},signalTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},signalTag:{fontSize:11,fontWeight:'700',letterSpacing:.8},decision:{marginTop:8,fontSize:21,fontWeight:'700',letterSpacing:-.4},bodyText:{marginTop:6,fontSize:13,lineHeight:20,color:C.muted},levelGrid:{flexDirection:'row',gap:6,marginTop:8},levelCard:{flex:1,minHeight:66,padding:8,borderRadius:6,borderWidth:1,borderColor:C.line,backgroundColor:C.card},levelCardValue:{marginTop:7,color:C.ink,fontSize:13,fontWeight:'600',fontVariant:['tabular-nums']},rrBox:{marginTop:8,padding:10,flexDirection:'row',justifyContent:'space-between',alignItems:'center',borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:'#F6F7F3'},rrValue:{fontSize:14,color:C.green,fontWeight:'700'},reasonBox:{flexDirection:'row',gap:9,marginTop:8,padding:10,borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:'#F6F7F3'},reasonIcon:{color:C.greenText,fontSize:15},reasonTitle:{color:C.ink,fontSize:13,fontWeight:'600'},reasonBody:{marginTop:5,color:C.muted,fontSize:12,lineHeight:19},cautionText:{marginTop:11,color:C.amber,fontSize:12,lineHeight:19},paperNote:{marginTop:8,textAlign:'center',color:C.faint,fontSize:11,lineHeight:15},disclaimer:{marginTop:5,marginBottom:8,color:C.faint,fontSize:12,lineHeight:19},
