@@ -760,6 +760,7 @@ document.querySelector('#account-open').addEventListener('click', async () => {
   }
   document.querySelector(signedInUser ? '#pair-terminal' : '#account-email').focus();
 });
+document.querySelector('#account-nav-open').addEventListener('click', () => document.querySelector('#account-open').click());
 document.querySelectorAll('[data-close-account]').forEach(button => button.addEventListener('click', () => accountModal.classList.add('hidden')));
 document.querySelector('#account-switch').addEventListener('click', event => {
   accountMode = accountMode === 'login' ? 'register' : 'login';
