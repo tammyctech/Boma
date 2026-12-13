@@ -108,7 +108,10 @@ a { color: inherit; }
 .timeframes button:hover { border-color: #a5b5a0; color: var(--green); }
 .timeframes button.selected { border-color: #cad8c5; background: var(--green-soft); color: var(--green); }
 .strategy-selects { display: grid; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 5px; }
+.strategy-selects.live-mode #trading-style-field { grid-column: 1 / -1; }
 .strategy-selects label { display: grid; min-width: 0; gap: 5px; }
+.trade-horizon-hint { color: var(--muted); font-size: 12px; line-height: 1.45; }
+#trading-style:invalid { color: var(--muted); }
 .strategy-selects .select-wrap { height: 36px; }
 .strategy-selects .select-wrap select { padding-left: 8px; font-size: 13px; }
 .primary-button { display: flex; width: 100%; min-height: 42px; align-items: center; justify-content: space-between; margin-top: 14px; padding: 0 13px; border: 1px solid var(--green); border-radius: var(--radius-sm); background: var(--green); color: white; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .16s, border-color .16s, transform .16s; }

@@ -229,10 +229,11 @@ function updateChartControls() {
   const entry = chartEntries[0];
   const uploaded = entry?.file;
   const liveMode = inputMode === 'live';
+  const hasTradingHorizon = Boolean(document.querySelector('#trading-style').value);
   const isBtcUsdt = pairSelect.value === 'BTC/USDT';
   const liveSourceLabel = isBtcUsdt ? 'BINANCE SPOT' : 'BIQUOTE · MT5 INDICATIVE';
   document.querySelector('.live-source').innerHTML = `<i></i> ${liveSourceLabel} · LIVE`;
-  analyzeButton.disabled = analysisPending || (liveMode ? liveCandles.length < 60 : !uploaded);
+  analyzeButton.disabled = analysisPending || !hasTradingHorizon || (liveMode ? liveCandles.length < 60 : !uploaded);
   analyzeButton.querySelector('span:first-child').textContent = analysisPending
     ? 'Analyzing live chart…'
     : liveMode ? `Analyze live ${pairSelect.value}` : 'Analyze chart';
@@ -247,7 +248,8 @@ function updateChartControls() {
   document.querySelector('#live-mode-tab').setAttribute('aria-selected', String(liveMode));
   document.querySelector('#screenshot-mode-tab').classList.toggle('selected', !liveMode);
   document.querySelector('#screenshot-mode-tab').setAttribute('aria-selected', String(!liveMode));
-  document.querySelector('#trading-style-field').classList.toggle('hidden', liveMode);
+  document.querySelector('.strategy-selects').classList.toggle('live-mode', liveMode);
+  document.querySelector('#trading-style-field').classList.remove('hidden');
   document.querySelector('#analysis-method-field').classList.toggle('hidden', liveMode);
   document.querySelector('#live-method-note').classList.toggle('hidden', !liveMode);
   if (liveMode) document.querySelector('#live-method-note').textContent = isBtcUsdt
@@ -529,6 +531,7 @@ addChartCard('1H');
 
 document.querySelector('#live-mode-tab').addEventListener('click', () => setInputMode('live'));
 document.querySelector('#screenshot-mode-tab').addEventListener('click', () => setInputMode('screenshot'));
+document.querySelector('#trading-style').addEventListener('change', updateChartControls);
 pairSelect.addEventListener('change', () => {
   updatePairPicker();
   setInputMode('live');
