@@ -205,7 +205,9 @@ function renderMarketAlertSettings() {
   const availableFrames = alertTimeframes[style.value] || alertTimeframes['Day trading'];
   [...timeframe.options].forEach(option => { option.disabled = !availableFrames.includes(option.value); });
   timeframe.value = availableFrames.includes(marketAlertSettings.timeframe) ? marketAlertSettings.timeframe : availableFrames[0];
-  document.querySelector('#alert-push-state').textContent = marketAlertSettings.push_registered ? 'Push notifications are registered on a mobile device.' : 'Register a phone in the Boma mobile app before enabling alerts.';
+  const pushState = document.querySelector('#alert-push-state');
+  pushState.textContent = marketAlertSettings.push_registered ? 'Push notifications are registered on a mobile device.' : '';
+  pushState.classList.toggle('hidden', !marketAlertSettings.push_registered);
   document.querySelector('#alert-toggle').textContent = marketAlertSettings.enabled ? 'Pause alerts' : 'Enable alerts';
   document.querySelector('#alert-status').textContent = marketAlertSettings.enabled ? 'Alerts are active for this account.' : 'Alerts are paused.';
 }
