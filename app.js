@@ -17,7 +17,8 @@ const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
 const mobileAppLock = document.querySelector('#mobile-app-lock');
-const mobilePinFields = [...document.querySelectorAll('#mobile-pin-fields input')];
+const mobilePinFields = document.querySelector('#mobile-pin-fields');
+const mobilePinKeypad = document.querySelector('#mobile-pin-keypad');
 const mobilePinSubmit = document.querySelector('#mobile-lock-submit');
 const mobilePinForgot = document.querySelector('#mobile-lock-forgot');
 const MOBILE_PIN_KEY = 'boma.mobile.appPin.v1';
@@ -25,6 +26,7 @@ let mobilePinRecord = null;
 let mobilePinStage = 'create';
 let mobilePinFirst = '';
 let mobilePinBusy = false;
+let mobilePinDigits = '';
 
 if (analysisMore) analysisMore.open = false;
 
@@ -37,8 +39,9 @@ function closeSplash() {
 
 function isMobileWebMode() { return window.matchMedia('(max-width: 600px)').matches; }
 function resetMobilePinInputs() {
-  mobilePinFields.forEach(input => { input.value = ''; });
-  if (mobilePinSubmit) mobilePinSubmit.disabled = true;
+  mobilePinDigits = '';
+  if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}">${index < mobilePinDigits.length ? '•' : ''}</span>`).join('');
+  updateMobilePinButton();
 }
 function setMobilePinStage(stage, message = '') {
   mobilePinStage = stage;
@@ -54,7 +57,6 @@ function setMobilePinStage(stage, message = '') {
   document.body.classList.add('mobile-locked');
   mobileAppLock.classList.remove('hidden');
   resetMobilePinInputs();
-  requestAnimationFrame(() => mobilePinFields[0]?.focus());
 }
 function initMobileAppLock() {
   if (!isMobileWebMode() || !mobileAppLock) return;
@@ -72,9 +74,10 @@ function leaveMobileLock() {
   document.body.classList.remove('mobile-locked');
   resetMobilePinInputs();
 }
-function mobilePinValue() { return mobilePinFields.map(input => input.value).join(''); }
+function mobilePinValue() { return mobilePinDigits; }
 function updateMobilePinButton() {
   if (mobilePinSubmit) mobilePinSubmit.disabled = mobilePinValue().length !== 6 || mobilePinBusy;
+  if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}">${index < mobilePinDigits.length ? '•' : ''}</span>`).join('');
 }
 async function hashMobilePin(pin, salt) {
   if (!window.crypto?.subtle) throw new Error('Secure code storage requires a secure browser connection.');
@@ -106,7 +109,7 @@ async function submitMobilePin() {
     } else if (mobilePinStage === 'unlock') {
       const hash = await hashMobilePin(pin, mobilePinRecord.salt);
       if (hash === mobilePinRecord.hash) leaveMobileLock();
-      else { resetMobilePinInputs(); status.textContent = 'That code is incorrect. Try again.'; mobilePinFields[0]?.focus(); }
+      else { resetMobilePinInputs(); status.textContent = 'That code is incorrect. Try again.'; }
     }
   } catch (error) {
     if (status) status.textContent = error instanceof Error ? error.message : 'Could not verify the access code.';
@@ -118,27 +121,11 @@ async function submitMobilePin() {
     }
   }
 }
-mobilePinFields.forEach((input, index) => {
-  input.addEventListener('input', () => {
-    const digits = input.value.replace(/\D/g, '');
-    input.value = digits.slice(-1);
-    if (input.value && index < mobilePinFields.length - 1) mobilePinFields[index + 1].focus();
-    updateMobilePinButton();
-  });
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Backspace' && !input.value && index > 0) {
-      mobilePinFields[index - 1].value = '';
-      mobilePinFields[index - 1].focus();
-      updateMobilePinButton();
-    } else if (event.key === 'Enter' && mobilePinValue().length === 6) submitMobilePin();
-  });
-});
-mobilePinFields[0]?.addEventListener('paste', event => {
-  const digits = event.clipboardData?.getData('text')?.replace(/\D/g, '').slice(0, 6) || '';
-  if (!digits) return;
-  event.preventDefault();
-  digits.split('').forEach((digit, index) => { if (mobilePinFields[index]) mobilePinFields[index].value = digit; });
-  mobilePinFields[Math.min(digits.length, 5)]?.focus();
+mobilePinKeypad?.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || mobilePinBusy) return;
+  if (button.hasAttribute('data-pin-delete')) mobilePinDigits = mobilePinDigits.slice(0, -1);
+  else if (button.dataset.pinDigit && mobilePinDigits.length < 6) mobilePinDigits += button.dataset.pinDigit;
   updateMobilePinButton();
 });
 mobilePinSubmit?.addEventListener('click', submitMobilePin);

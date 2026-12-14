@@ -121,8 +121,12 @@
 .mobile-lock-card h1 { margin: 12px 0 0; color: var(--ink); font: 600 25.48px/1.25 var(--display); letter-spacing: -.7px; }
 .mobile-lock-card > p:not(.section-kicker) { margin: 8px 0 0; color: var(--muted); font-size: 13.72px; line-height: 1.5; }
 .mobile-pin-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 25px; }
-.mobile-pin-fields input { width: 100%; min-width: 0; height: 52px; padding: 0; border: 1px solid var(--line-strong); border-radius: 6px; outline: 0; background: var(--surface-soft); color: var(--ink); font: 600 20px var(--sans); text-align: center; }
-.mobile-pin-fields input:focus { border-color: #789378; box-shadow: 0 0 0 3px #6c8e6818; }
+.mobile-pin-cell { display: grid; min-width: 0; height: 50px; place-items: center; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-soft); color: var(--green); font-size: 21px; font-weight: 700; }
+.mobile-pin-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 300px; margin: 16px auto 0; }
+.mobile-pin-keypad button { height: 46px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: 600 17px var(--sans); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.mobile-pin-keypad button:active { background: var(--surface-soft); border-color: #b8c9b3; }
+.mobile-pin-keypad button:last-child { color: var(--muted); font-size: 20px; }
+.mobile-pin-keypad span { min-height: 46px; }
 .mobile-lock-status { min-height: 25px; margin: 12px 0 8px !important; color: var(--red) !important; font-size: 11.76px !important; }
 .mobile-lock-submit { margin-top: 2px; }
 .mobile-lock-forgot { display: block; width: 100%; margin-top: 9px; padding: 8px; border: 0; background: transparent; color: var(--green); font-size: 11.76px; font-weight: 600; cursor: pointer; }
