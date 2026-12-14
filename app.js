@@ -46,8 +46,11 @@ function setMobilePinStage(stage, message = '') {
   mobilePinStage = stage;
   const title = document.querySelector('#mobile-lock-title');
   const copy = document.querySelector('#mobile-lock-copy');
-  if (title) title.textContent = stage === 'create' ? 'Create your access code' : stage === 'confirm' ? 'Confirm your code' : 'Enter your access code';
-  if (copy) copy.textContent = stage === 'create' ? 'Set a six-digit code to protect Boma on this device.' : stage === 'confirm' ? 'Enter the same six digits once more.' : 'Boma locked when you left the app.';
+  if (title) title.textContent = stage === 'create' ? 'Create your access code' : stage === 'confirm' ? 'Confirm your code' : 'Enter PIN to Proceed';
+  if (copy) {
+    copy.textContent = stage === 'create' ? 'Set a six-digit code to protect Boma on this device.' : stage === 'confirm' ? 'Enter the same six digits once more.' : '';
+    copy.classList.toggle('hidden', stage === 'unlock');
+  }
   mobilePinForgot?.classList.toggle('hidden', stage !== 'unlock');
   document.querySelector('#mobile-lock-status').textContent = message;
   document.querySelector('#mobile-app-lock').setAttribute('aria-hidden', 'false');

@@ -493,8 +493,8 @@ export default function App() {
 
   if (pinPhase !== 'ready') return <SafeAreaProvider><SafeAreaView style={s.pinPage}><NativeStatusBar barStyle="dark-content"/><View style={s.pinContent}>
     <View style={s.pinTopRow}><View style={[s.authBrand,s.pinBrand]}><View style={s.authBrandMark}><Text style={s.authBrandMarkText}>B</Text></View><Text style={s.brand}>boma<Text style={{color:'#799170'}}>.</Text></Text></View><Text style={s.pinEyebrow}>AI TRADING ANALYST</Text></View>
-    <Text style={s.pinTitle}>{pinPhase==='create'?'Create your access code':pinPhase==='confirm'?'Confirm your code':'Enter your access code'}</Text>
-    <Text style={s.pinCopy}>{pinPhase==='create'?'Set a six-digit code to protect Boma on this device.':pinPhase==='confirm'?'Enter the same six digits once more.':'Boma locked when you left the app.'}</Text>
+    <Text style={s.pinTitle}>{pinPhase==='create'?'Create your access code':pinPhase==='confirm'?'Confirm your code':'Enter PIN to Proceed'}</Text>
+    {pinPhase!=='unlock'&&<Text style={s.pinCopy}>{pinPhase==='create'?'Set a six-digit code to protect Boma on this device.':'Enter the same six digits once more.'}</Text>}
     <View style={s.pinCells} accessibilityLabel="Six digit access code">
       {Array.from({length:6},(_,index)=><View key={index} style={[s.pinCell,pinDigits.length>index&&s.pinCellFilled]}><Text style={s.pinCellText}>{pinDigits.length>index?'•':''}</Text></View>)}
     </View>
