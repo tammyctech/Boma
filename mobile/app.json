@@ -29,6 +29,12 @@
         "backgroundColor": "#34483A"
       }
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/icon.png",
+    "extra": {
+      "eas": {
+        "projectId": "90cad38d-f21f-499f-b114-ef1a2882958d"
+      }
+    },
+    "owner": "tammygeorge"
   }
 }
