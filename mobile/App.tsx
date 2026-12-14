@@ -59,6 +59,7 @@ function tidyBase(url: string) { return url.trim().replace(/\/+$/, ''); }
 function initials(pair: string) { return pair === 'XAU/USD' ? 'Au' : pair === 'XAG/USD' ? 'Ag' : pair.split('/')[0].slice(0, 2); }
 function pairTitle(pair: string) { return pair === 'XAU/USD' ? 'GOLD / USD' : pair === 'XAG/USD' ? 'SILVER / USD' : pair.replace('/', ' / '); }
 function pairMarket(pair: string) { return pair.startsWith('BTC/') ? 'CRYPTO · Bitcoin market' : pair.startsWith('XAU/') ? 'METAL · Gold spot' : pair.startsWith('XAG/') ? 'METAL · Silver spot' : 'FOREX · Currency market'; }
+function brokerSymbolFor(pair: string) { return `${pair.replaceAll('/', '').toUpperCase()}m`; }
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -307,7 +308,7 @@ export default function App() {
     const targets = [analysis.take_profit_1, analysis.take_profit_2, analysis.take_profit_3];
     const suggestedLots = pair === 'BTC/USDT' ? '0.01' : positionSize > 0 ? positionSize.toFixed(3) : '0.01';
     setTicketPlatform('MT5'); setTicketPlatformOpen(false); setTicketOrderType('MARKET'); setTicketTargetChoice(1);
-    setTicketSymbol((analysis.instrument_selected || pair).replaceAll('/', ''));
+    setTicketSymbol(brokerSymbolFor(analysis.instrument_selected || pair));
     setTicketLots(suggestedLots); setTicketEntry(Number.isFinite(entry) ? String(entry) : '');
     setTicketStop(numericPrice(analysis.stop_loss)); setTicketTakeProfit(numericPrice(targets[0]));
     setTicketDeviceId(''); setTicketConfirmed(false);

@@ -796,6 +796,11 @@ function numericLevel(value) {
   return Number(String(value ?? '').replaceAll(',', '').match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
 }
 
+function brokerSymbolFor(pair) {
+  const normalized = String(pair || pairSelect.value).replaceAll('/', '').toUpperCase();
+  return `${normalized}m`;
+}
+
 function openTradeTicket() {
   if (!currentAnalysis?.tradeable_setup) return;
   closeMobileAnalysisSheet();
@@ -803,7 +808,7 @@ function openTradeTicket() {
   const entryLow = numericLevel(data.entry_low);
   const entryHigh = numericLevel(data.entry_high);
   const entry = (entryLow + entryHigh) / 2;
-  const symbol = data.instrument_selected.replaceAll('/', '');
+  const symbol = brokerSymbolFor(data.instrument_selected);
   renderAccount();
   document.querySelector('#trade-platform').value = sessionStorage.getItem('boma.tradePlatform') || 'MT5';
   document.querySelector('#trade-order-type').value = 'MARKET';
