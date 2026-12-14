@@ -145,6 +145,7 @@ mobilePinSubmit?.addEventListener('click', submitMobilePin);
 mobilePinForgot?.addEventListener('click', () => {
   if (!window.confirm('Reset the app code and sign in to Boma again on this device?')) return;
   localStorage.removeItem(MOBILE_PIN_KEY);
+  localStorage.removeItem('boma.auth.token');
   sessionStorage.removeItem('boma.auth.token');
   mobilePinRecord = null; signedInUser = null; pairedDevices = []; accountMode = 'login';
   renderAccount();
@@ -187,7 +188,8 @@ let signedInUser = null;
 let pairedDevices = [];
 let marketAlertSettings = {enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false};
 
-const authToken = () => sessionStorage.getItem('boma.auth.token') || '';
+const AUTH_TOKEN_KEY = 'boma.auth.token';
+const authToken = () => localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
 const accountHeaders = (extra = {}) => ({ ...extra, ...(authToken() ? { Authorization: `Bearer ${authToken()}` } : {}) });
 
 function renderAccount() {
@@ -273,6 +275,8 @@ async function loadPairedDevices() {
 }
 
 async function restoreAccount() {
+  const legacyToken = sessionStorage.getItem(AUTH_TOKEN_KEY);
+  if (!localStorage.getItem(AUTH_TOKEN_KEY) && legacyToken) localStorage.setItem(AUTH_TOKEN_KEY, legacyToken);
   if (!authToken()) {
     signedInUser = null;
     renderAccount();
@@ -286,7 +290,8 @@ async function restoreAccount() {
     await loadPairedDevices();
     accountModal.classList.add('hidden');
   } catch {
-    sessionStorage.removeItem('boma.auth.token');
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    sessionStorage.removeItem(AUTH_TOKEN_KEY);
     signedInUser = null;
     accountModal.classList.remove('hidden');
   }
@@ -968,7 +973,8 @@ document.querySelector('#account-form').addEventListener('submit', async event =
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Account request failed.');
-    sessionStorage.setItem('boma.auth.token', payload.token);
+    localStorage.setItem(AUTH_TOKEN_KEY, payload.token);
+    sessionStorage.removeItem(AUTH_TOKEN_KEY);
     signedInUser = payload.user;
     await loadPairedDevices();
     status.textContent = 'Signed in.';
@@ -999,7 +1005,8 @@ document.querySelector('#pair-terminal').addEventListener('click', async () => {
 });
 document.querySelector('#account-logout').addEventListener('click', async () => {
   try { await fetch('/api/auth/logout', {method:'POST', headers:accountHeaders()}); } catch {}
-  sessionStorage.removeItem('boma.auth.token');
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  sessionStorage.removeItem(AUTH_TOKEN_KEY);
   signedInUser = null;
   pairedDevices = [];
   accountMode = 'login';

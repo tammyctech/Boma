@@ -19,6 +19,8 @@ const C = {
 };
 const API_KEY = 'boma.mobile.apiBase.v1';
 const JOURNAL_KEY = 'boma.mobile.journal.v1';
+const AUTH_TOKEN_KEY = 'boma.mobile.authToken.v1';
+const AUTH_USER_KEY = 'boma.mobile.authUser.v1';
 const PAIRS = ['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'NZD/USD', 'USD/CAD', 'USD/CHF', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY', 'EUR/AUD', 'AUD/JPY', 'XAG/USD', 'BTC/USD', 'BTC/USDT'];
 const LIVE_TIMES = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 const HORIZONS = ['Scalping', 'Day trading', 'Swing trading', 'Position trading'];
@@ -60,6 +62,7 @@ function pairMarket(pair: string) { return pair.startsWith('BTC/') ? 'CRYPTO · 
 
 export default function App() {
   const [ready, setReady] = useState(false);
+  const [accountRestoreDone, setAccountRestoreDone] = useState(false);
   const [pinPhase, setPinPhase] = useState<'loading'|'create'|'confirm'|'unlock'|'ready'>('loading');
   const [pinDigits, setPinDigits] = useState('');
   const [firstPin, setFirstPin] = useState('');
@@ -124,6 +127,42 @@ export default function App() {
     const timer = setTimeout(() => setSplashMinimumDone(true), 1800);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!ready || !apiBase) return;
+    let active = true;
+    (async () => {
+      try {
+        const [token, cachedUser] = await Promise.all([
+          SecureStore.getItemAsync(AUTH_TOKEN_KEY), SecureStore.getItemAsync(AUTH_USER_KEY),
+        ]);
+        if (!active) return;
+        if (!token) { setAccountRestoreDone(true); return; }
+        setAccountToken(token);
+        if (cachedUser) setAccountUser(JSON.parse(cachedUser));
+        try {
+          const response = await fetch(`${apiBase}/api/auth/me`, {headers:{Authorization:`Bearer ${token}`},cache:'no-store'});
+          if (response.status === 401 || response.status === 403) {
+            await Promise.all([SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),SecureStore.deleteItemAsync(AUTH_USER_KEY)]);
+            if (active) { setAccountToken(''); setAccountUser(null); }
+          } else if (response.ok) {
+            const payload = await response.json();
+            await SecureStore.setItemAsync(AUTH_USER_KEY, JSON.stringify(payload.user));
+            const devicesResponse = await fetch(`${apiBase}/api/trading/devices`, {headers:{Authorization:`Bearer ${token}`},cache:'no-store'});
+            const devicesPayload = await devicesResponse.json();
+            if (active) {
+              setAccountUser(payload.user);
+              setPairedDevices(devicesResponse.ok ? devicesPayload.devices || [] : []);
+              setAccountMessage(`Signed in as ${payload.user.email}.`);
+            }
+          }
+        } catch { /* Keep a saved session available if the network is temporarily offline. */ }
+      } catch {
+        if (active) setAccountMessage('Could not restore the saved sign-in. Please sign in again.');
+      } finally { if (active) setAccountRestoreDone(true); }
+    })();
+    return () => { active = false; };
+  }, [ready, apiBase]);
 
   useEffect(() => {
     if (splashHidden) return;
@@ -205,6 +244,7 @@ export default function App() {
       {text:'Cancel',style:'cancel'},
       {text:'Reset and sign out',style:'destructive',onPress:async()=>{
         try { await SecureStore.deleteItemAsync(APP_PIN_KEY); } catch {}
+        try { await Promise.all([SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),SecureStore.deleteItemAsync(AUTH_USER_KEY)]); } catch {}
         savedPin.current=null; setPinDigits(''); setFirstPin(''); setPinError(''); setAccountToken(''); setAccountUser(null); setAccountMode('login'); setAccountMessage('Sign in or create an account to pair your MetaTrader terminal.'); setPinPhase('ready');
       }},
     ]);
@@ -319,6 +359,7 @@ export default function App() {
       const devicesResponse = await fetch(`${apiBase}/api/trading/devices`, {headers:{Authorization:`Bearer ${payload.token}`}});
       const deviceData = await devicesResponse.json();
       if (!devicesResponse.ok) throw new Error(deviceData.error || 'Could not load paired terminals.');
+      await Promise.all([SecureStore.setItemAsync(AUTH_TOKEN_KEY,payload.token),SecureStore.setItemAsync(AUTH_USER_KEY,JSON.stringify(payload.user))]);
       setAccountToken(payload.token); setAccountUser(payload.user); setAccountMessage(`Signed in as ${payload.user.email}.`); setPairedDevices(deviceData.devices || []);
       if (!savedPin.current) setPinPhase('create');
     } catch (error) { setAccountMessage(error instanceof Error ? error.message : 'Account request failed.'); }
@@ -381,6 +422,11 @@ export default function App() {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Could not revoke terminal.');
     setPairedDevices(current=>current.filter(device=>device.id!==deviceId));
+  }
+  async function signOutAccount() {
+    try { if (apiBase && accountToken) await fetch(`${apiBase}/api/auth/logout`,{method:'POST',headers:{Authorization:`Bearer ${accountToken}`}}); } catch {}
+    try { await Promise.all([SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),SecureStore.deleteItemAsync(AUTH_USER_KEY)]); } catch {}
+    setAccountToken(''); setAccountUser(null); setPairedDevices([]); setNewDeviceToken(''); setAccountMessage('Sign in or create an account to continue.'); setAccountMode('login');
   }
   async function analyze() {
     if (!apiBase) { Alert.alert('Boma is unavailable', 'Check your internet connection and try again.'); return; }
@@ -455,6 +501,8 @@ export default function App() {
     {pinPhase==='unlock'&&<Pressable onPress={resetPinAndSignIn} style={s.pinForgot}><Text style={s.authSwitchText}>Forgot code? Sign in again</Text></Pressable>}
     <Text style={s.pinFootnote}>Your code is stored securely on this device. Resetting it signs you out here.</Text>
   </View></SafeAreaView></SafeAreaProvider>;
+
+  if (!accountRestoreDone) return <SafeAreaProvider><SafeAreaView style={s.loadingPage}><NativeStatusBar barStyle="dark-content"/><ActivityIndicator color={C.green}/><Text style={s.smallNote}>Restoring your sign-in…</Text></SafeAreaView></SafeAreaProvider>;
 
   if (!accountUser) return <SafeAreaProvider><SafeAreaView style={s.authPage}><NativeStatusBar barStyle="dark-content"/><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={s.authKeyboard}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled" bounces={false}>
     <View style={s.authHero}>
@@ -533,7 +581,7 @@ export default function App() {
         {tab === 'Account' && <>
           <Text style={s.eyebrowText}>BOMA  /  YOUR WORKSPACE</Text><Text style={s.pageTitle}>{accountUser?'Your account':'Sign in'}</Text><Text style={s.heroSub}>Manage your account and paired MetaTrader terminals.</Text>
           <Card style={s.sectionCard}><Label>ACCOUNT ACCESS</Label><Text style={[s.smallNote,{marginTop:8,marginBottom:12}]}>{accountMessage}</Text>
-            <><Text style={s.accountEmailText}>{accountUser.email}</Text><Label style={{marginTop:18}}>PAIR A TERMINAL</Label><ChoiceRow values={['MT5','MT4']} value={ticketPlatform} onChange={value=>setTicketPlatform(value as 'MT4'|'MT5')} compact/><Button onPress={pairTerminal} style={{marginTop:12}}>Pair {ticketPlatform}</Button>{newDeviceToken!==''&&<><Text style={[s.smallNote,{marginTop:12}]}>Copy this token into the matching MetaTrader EA DeviceToken input. It is shown once.</Text><Text selectable style={s.deviceTokenText}>{newDeviceToken}</Text></>}{pairedDevices.map(device=><View key={device.id} style={s.pairedDeviceRow}><Text style={s.ticketTerminalValue}>{device.label} · {device.platform}</Text><Pressable onPress={()=>Alert.alert('Revoke terminal?', 'It will stop receiving your tickets.', [{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:()=>revokeTerminal(device.id).catch(error=>setAccountMessage(error.message))}])}><Text style={s.revokeText}>Revoke</Text></Pressable></View>)}<Pressable onPress={()=>{setAccountToken('');setAccountUser(null);setPairedDevices([]);setNewDeviceToken('');setAccountMessage('Sign in or create an account to continue.');}} style={s.checkButton}><Text style={s.checkButtonText}>Sign out</Text></Pressable></>
+            <><Text style={s.accountEmailText}>{accountUser.email}</Text><Label style={{marginTop:18}}>PAIR A TERMINAL</Label><ChoiceRow values={['MT5','MT4']} value={ticketPlatform} onChange={value=>setTicketPlatform(value as 'MT4'|'MT5')} compact/><Button onPress={pairTerminal} style={{marginTop:12}}>Pair {ticketPlatform}</Button>{newDeviceToken!==''&&<><Text style={[s.smallNote,{marginTop:12}]}>Copy this token into the matching MetaTrader EA DeviceToken input. It is shown once.</Text><Text selectable style={s.deviceTokenText}>{newDeviceToken}</Text></>}{pairedDevices.map(device=><View key={device.id} style={s.pairedDeviceRow}><Text style={s.ticketTerminalValue}>{device.label} · {device.platform}</Text><Pressable onPress={()=>Alert.alert('Revoke terminal?', 'It will stop receiving your tickets.', [{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:()=>revokeTerminal(device.id).catch(error=>setAccountMessage(error.message))}])}><Text style={s.revokeText}>Revoke</Text></Pressable></View>)}<Pressable onPress={signOutAccount} style={s.checkButton}><Text style={s.checkButtonText}>Sign out</Text></Pressable></>
           </Card>
           <Card style={s.sectionCard}><Label>MARKET ALERTS</Label><Text style={[s.smallNote,{marginTop:8}]}>Boma checks your selected markets every three minutes. Push alerts are sent only when a new rule-based BUY or SELL setup qualifies.</Text>
             <Label style={{marginTop:18}}>MARKETS · SELECT UP TO SIX</Label><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8}}>{PAIRS.map(market=>{const selected=alertSettings.pairs.includes(market);return <Pressable key={market} onPress={()=>setAlertSettings(current=>({...current,pairs:selected?current.pairs.filter(value=>value!==market):[...current.pairs,market]}))} accessibilityRole="checkbox" accessibilityState={{checked:selected}} style={[s.choice,selected&&s.choiceSelected]}><Text style={[s.choiceText,selected&&s.choiceTextSelected]}>{market}</Text></Pressable>;})}</View>
