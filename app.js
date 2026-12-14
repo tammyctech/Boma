@@ -19,7 +19,6 @@ const JOURNAL_KEY = 'boma.tradeJournal.v1';
 const mobileAppLock = document.querySelector('#mobile-app-lock');
 const mobilePinFields = document.querySelector('#mobile-pin-fields');
 const mobilePinKeypad = document.querySelector('#mobile-pin-keypad');
-const mobilePinSubmit = document.querySelector('#mobile-lock-submit');
 const mobilePinForgot = document.querySelector('#mobile-lock-forgot');
 const MOBILE_PIN_KEY = 'boma.mobile.appPin.v1';
 let mobilePinRecord = null;
@@ -41,16 +40,14 @@ function isMobileWebMode() { return window.matchMedia('(max-width: 600px)').matc
 function resetMobilePinInputs() {
   mobilePinDigits = '';
   if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}">${index < mobilePinDigits.length ? '•' : ''}</span>`).join('');
-  updateMobilePinButton();
+  updateMobilePinDisplay();
 }
 function setMobilePinStage(stage, message = '') {
   mobilePinStage = stage;
   const title = document.querySelector('#mobile-lock-title');
   const copy = document.querySelector('#mobile-lock-copy');
-  const button = document.querySelector('#mobile-lock-submit');
   if (title) title.textContent = stage === 'create' ? 'Create your access code' : stage === 'confirm' ? 'Confirm your code' : 'Enter your access code';
   if (copy) copy.textContent = stage === 'create' ? 'Set a six-digit code to protect Boma on this device.' : stage === 'confirm' ? 'Enter the same six digits once more.' : 'Boma locked when you left the app.';
-  if (button) button.textContent = mobilePinBusy ? 'Checking…' : stage === 'create' ? 'Continue' : stage === 'confirm' ? 'Set access code' : 'Unlock Boma';
   mobilePinForgot?.classList.toggle('hidden', stage !== 'unlock');
   document.querySelector('#mobile-lock-status').textContent = message;
   document.querySelector('#mobile-app-lock').setAttribute('aria-hidden', 'false');
@@ -75,8 +72,8 @@ function leaveMobileLock() {
   resetMobilePinInputs();
 }
 function mobilePinValue() { return mobilePinDigits; }
-function updateMobilePinButton() {
-  if (mobilePinSubmit) mobilePinSubmit.disabled = mobilePinValue().length !== 6 || mobilePinBusy;
+function updateMobilePinDisplay() {
+  mobilePinKeypad?.setAttribute('aria-disabled', String(mobilePinBusy));
   if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}">${index < mobilePinDigits.length ? '•' : ''}</span>`).join('');
 }
 async function hashMobilePin(pin, salt) {
@@ -89,8 +86,7 @@ async function submitMobilePin() {
   const pin = mobilePinValue();
   if (pin.length !== 6 || mobilePinBusy) return;
   const status = document.querySelector('#mobile-lock-status');
-  mobilePinBusy = true; updateMobilePinButton();
-  if (mobilePinSubmit) mobilePinSubmit.textContent = 'Checking…';
+  mobilePinBusy = true; updateMobilePinDisplay();
   try {
     if (mobilePinStage === 'create') {
       mobilePinFirst = pin;
@@ -116,8 +112,7 @@ async function submitMobilePin() {
   } finally {
     mobilePinBusy = false;
     if (!mobileAppLock.classList.contains('hidden')) {
-      if (mobilePinSubmit) mobilePinSubmit.textContent = mobilePinStage === 'create' ? 'Continue' : mobilePinStage === 'confirm' ? 'Set access code' : 'Unlock Boma';
-      updateMobilePinButton();
+      updateMobilePinDisplay();
     }
   }
 }
@@ -126,9 +121,9 @@ mobilePinKeypad?.addEventListener('click', event => {
   if (!button || mobilePinBusy) return;
   if (button.hasAttribute('data-pin-delete')) mobilePinDigits = mobilePinDigits.slice(0, -1);
   else if (button.dataset.pinDigit && mobilePinDigits.length < 6) mobilePinDigits += button.dataset.pinDigit;
-  updateMobilePinButton();
+  updateMobilePinDisplay();
+  if (mobilePinDigits.length === 6) submitMobilePin();
 });
-mobilePinSubmit?.addEventListener('click', submitMobilePin);
 mobilePinForgot?.addEventListener('click', () => {
   if (!window.confirm('Reset the app code and sign in to Boma again on this device?')) return;
   localStorage.removeItem(MOBILE_PIN_KEY);
