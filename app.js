@@ -16,6 +16,15 @@ const analysisMore = document.querySelector('#analysis-more');
 const splashScreen = document.querySelector('#splash-screen');
 const journalList = document.querySelector('#journal-list');
 const JOURNAL_KEY = 'boma.tradeJournal.v1';
+const mobileAppLock = document.querySelector('#mobile-app-lock');
+const mobilePinFields = [...document.querySelectorAll('#mobile-pin-fields input')];
+const mobilePinSubmit = document.querySelector('#mobile-lock-submit');
+const mobilePinForgot = document.querySelector('#mobile-lock-forgot');
+const MOBILE_PIN_KEY = 'boma.mobile.appPin.v1';
+let mobilePinRecord = null;
+let mobilePinStage = 'create';
+let mobilePinFirst = '';
+let mobilePinBusy = false;
 
 if (analysisMore) analysisMore.open = false;
 
@@ -23,7 +32,136 @@ function closeSplash() {
   splashScreen?.classList.add('is-leaving');
   splashScreen?.setAttribute('aria-hidden', 'true');
   window.setTimeout(() => splashScreen?.remove(), 280);
+  window.setTimeout(initMobileAppLock, 300);
 }
+
+function isMobileWebMode() { return window.matchMedia('(max-width: 600px)').matches; }
+function resetMobilePinInputs() {
+  mobilePinFields.forEach(input => { input.value = ''; });
+  if (mobilePinSubmit) mobilePinSubmit.disabled = true;
+}
+function setMobilePinStage(stage, message = '') {
+  mobilePinStage = stage;
+  const title = document.querySelector('#mobile-lock-title');
+  const copy = document.querySelector('#mobile-lock-copy');
+  const button = document.querySelector('#mobile-lock-submit');
+  if (title) title.textContent = stage === 'create' ? 'Create your access code' : stage === 'confirm' ? 'Confirm your code' : 'Enter your access code';
+  if (copy) copy.textContent = stage === 'create' ? 'Set a six-digit code to protect Boma on this device.' : stage === 'confirm' ? 'Enter the same six digits once more.' : 'Boma locked when you left the app.';
+  if (button) button.textContent = mobilePinBusy ? 'Checking…' : stage === 'create' ? 'Continue' : stage === 'confirm' ? 'Set access code' : 'Unlock Boma';
+  mobilePinForgot?.classList.toggle('hidden', stage !== 'unlock');
+  document.querySelector('#mobile-lock-status').textContent = message;
+  document.querySelector('#mobile-app-lock').setAttribute('aria-hidden', 'false');
+  document.body.classList.add('mobile-locked');
+  mobileAppLock.classList.remove('hidden');
+  resetMobilePinInputs();
+  requestAnimationFrame(() => mobilePinFields[0]?.focus());
+}
+function initMobileAppLock() {
+  if (!isMobileWebMode() || !mobileAppLock) return;
+  try {
+    const stored = localStorage.getItem(MOBILE_PIN_KEY);
+    mobilePinRecord = stored ? JSON.parse(stored) : null;
+    setMobilePinStage(mobilePinRecord?.salt && mobilePinRecord?.hash ? 'unlock' : 'create');
+  } catch {
+    setMobilePinStage('create', 'This browser could not read the saved access code. Check its local storage settings.');
+  }
+}
+function leaveMobileLock() {
+  mobileAppLock?.classList.add('hidden');
+  mobileAppLock?.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('mobile-locked');
+  resetMobilePinInputs();
+}
+function mobilePinValue() { return mobilePinFields.map(input => input.value).join(''); }
+function updateMobilePinButton() {
+  if (mobilePinSubmit) mobilePinSubmit.disabled = mobilePinValue().length !== 6 || mobilePinBusy;
+}
+async function hashMobilePin(pin, salt) {
+  if (!window.crypto?.subtle) throw new Error('Secure code storage requires a secure browser connection.');
+  const material = await window.crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const digest = await window.crypto.subtle.deriveBits({name:'PBKDF2', salt:new TextEncoder().encode(salt), iterations:150000, hash:'SHA-256'}, material, 256);
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+async function submitMobilePin() {
+  const pin = mobilePinValue();
+  if (pin.length !== 6 || mobilePinBusy) return;
+  const status = document.querySelector('#mobile-lock-status');
+  mobilePinBusy = true; updateMobilePinButton();
+  if (mobilePinSubmit) mobilePinSubmit.textContent = 'Checking…';
+  try {
+    if (mobilePinStage === 'create') {
+      mobilePinFirst = pin;
+      setMobilePinStage('confirm');
+    } else if (mobilePinStage === 'confirm') {
+      if (pin !== mobilePinFirst) {
+        mobilePinFirst = '';
+        setMobilePinStage('create', 'Codes did not match. Create your code again.');
+      } else {
+        const salt = [...window.crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+        const record = {salt, hash:await hashMobilePin(pin, salt)};
+        localStorage.setItem(MOBILE_PIN_KEY, JSON.stringify(record));
+        mobilePinRecord = record; mobilePinFirst = '';
+        leaveMobileLock();
+      }
+    } else if (mobilePinStage === 'unlock') {
+      const hash = await hashMobilePin(pin, mobilePinRecord.salt);
+      if (hash === mobilePinRecord.hash) leaveMobileLock();
+      else { resetMobilePinInputs(); status.textContent = 'That code is incorrect. Try again.'; mobilePinFields[0]?.focus(); }
+    }
+  } catch (error) {
+    if (status) status.textContent = error instanceof Error ? error.message : 'Could not verify the access code.';
+  } finally {
+    mobilePinBusy = false;
+    if (!mobileAppLock.classList.contains('hidden')) {
+      if (mobilePinSubmit) mobilePinSubmit.textContent = mobilePinStage === 'create' ? 'Continue' : mobilePinStage === 'confirm' ? 'Set access code' : 'Unlock Boma';
+      updateMobilePinButton();
+    }
+  }
+}
+mobilePinFields.forEach((input, index) => {
+  input.addEventListener('input', () => {
+    const digits = input.value.replace(/\D/g, '');
+    input.value = digits.slice(-1);
+    if (input.value && index < mobilePinFields.length - 1) mobilePinFields[index + 1].focus();
+    updateMobilePinButton();
+  });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Backspace' && !input.value && index > 0) {
+      mobilePinFields[index - 1].value = '';
+      mobilePinFields[index - 1].focus();
+      updateMobilePinButton();
+    } else if (event.key === 'Enter' && mobilePinValue().length === 6) submitMobilePin();
+  });
+});
+mobilePinFields[0]?.addEventListener('paste', event => {
+  const digits = event.clipboardData?.getData('text')?.replace(/\D/g, '').slice(0, 6) || '';
+  if (!digits) return;
+  event.preventDefault();
+  digits.split('').forEach((digit, index) => { if (mobilePinFields[index]) mobilePinFields[index].value = digit; });
+  mobilePinFields[Math.min(digits.length, 5)]?.focus();
+  updateMobilePinButton();
+});
+mobilePinSubmit?.addEventListener('click', submitMobilePin);
+mobilePinForgot?.addEventListener('click', () => {
+  if (!window.confirm('Reset the app code and sign in to Boma again on this device?')) return;
+  localStorage.removeItem(MOBILE_PIN_KEY);
+  sessionStorage.removeItem('boma.auth.token');
+  mobilePinRecord = null; signedInUser = null; pairedDevices = []; accountMode = 'login';
+  renderAccount();
+  document.querySelector('#account-switch').textContent = 'Create an account';
+  leaveMobileLock();
+  accountModal.classList.remove('hidden');
+});
+function lockMobileWebOnExit() {
+  if (!isMobileWebMode() || !mobilePinRecord?.salt || !mobilePinRecord?.hash || !mobileAppLock.classList.contains('hidden')) return;
+  setMobilePinStage('unlock');
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lockMobileWebOnExit(); });
+window.addEventListener('pagehide', lockMobileWebOnExit);
+window.matchMedia('(max-width: 600px)').addEventListener('change', event => {
+  if (event.matches) initMobileAppLock();
+  else leaveMobileLock();
+});
 
 window.setTimeout(closeSplash, 1260);
 let toastTimer;
@@ -836,6 +974,7 @@ document.querySelector('#account-form').addEventListener('submit', async event =
     status.textContent = 'Signed in.';
     renderAccount();
     accountModal.classList.add('hidden');
+    if (isMobileWebMode() && !mobilePinRecord) setMobilePinStage('create');
   } catch (error) { status.textContent = error.message || 'Could not sign in.'; }
   finally { submit.disabled = false; }
 });

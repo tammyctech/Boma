@@ -112,6 +112,28 @@
 .loading-track i { display: block; width: 40%; height: 100%; background: var(--green); animation: loading-progress .65s ease-in-out infinite alternate; }
 @keyframes loading-arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes loading-progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.mobile-app-lock { position: fixed; z-index: 300; inset: 0; display: none; place-items: center; padding: 20px; background: var(--paper); }
+.mobile-lock-card { width: min(100%, 430px); padding: 26px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.mobile-lock-brand { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 30px; color: var(--ink); font: 750 19.6px var(--display); letter-spacing: -1px; text-decoration: none; }
+.mobile-lock-brand img { width: 36px; height: 36px; border-radius: 8px; }
+.mobile-lock-brand b span { color: #758d6d; }
+.mobile-lock-card .section-kicker { color: var(--green); }
+.mobile-lock-card h1 { margin: 12px 0 0; color: var(--ink); font: 600 25.48px/1.25 var(--display); letter-spacing: -.7px; }
+.mobile-lock-card > p:not(.section-kicker) { margin: 8px 0 0; color: var(--muted); font-size: 13.72px; line-height: 1.5; }
+.mobile-pin-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 25px; }
+.mobile-pin-fields input { width: 100%; min-width: 0; height: 52px; padding: 0; border: 1px solid var(--line-strong); border-radius: 6px; outline: 0; background: var(--surface-soft); color: var(--ink); font: 600 20px var(--sans); text-align: center; }
+.mobile-pin-fields input:focus { border-color: #789378; box-shadow: 0 0 0 3px #6c8e6818; }
+.mobile-lock-status { min-height: 25px; margin: 12px 0 8px !important; color: var(--red) !important; font-size: 11.76px !important; }
+.mobile-lock-submit { margin-top: 2px; }
+.mobile-lock-forgot { display: block; width: 100%; margin-top: 9px; padding: 8px; border: 0; background: transparent; color: var(--green); font-size: 11.76px; font-weight: 600; cursor: pointer; }
+.mobile-lock-card > small { display: block; margin-top: 13px; color: var(--quiet); font-size: 10.78px; line-height: 1.5; }
+body.mobile-locked { overflow: hidden; }
+@media (max-width: 600px) {
+  .mobile-app-lock:not(.hidden) { display: grid; }
+}
+@media (min-width: 601px) {
+  .mobile-app-lock { display: none !important; }
+}
 
 @media (max-width: 900px) {
   .bottom-nav { gap: 7px; }

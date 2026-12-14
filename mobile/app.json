@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
-    "plugins": [["expo-notifications", {"defaultChannel": "market-alerts", "color": "#405D43"}]],
+    "plugins": [["expo-notifications", {"defaultChannel": "market-alerts", "color": "#405D43"}], "expo-secure-store"],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.tammyctech.boma"

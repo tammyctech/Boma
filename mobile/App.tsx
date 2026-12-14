@@ -4,8 +4,9 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import * as SecureStore from 'expo-secure-store';
 import {
-  ActivityIndicator, Alert, Animated, KeyboardAvoidingView, Modal, Platform,
+  ActivityIndicator, Alert, Animated, AppState, KeyboardAvoidingView, Modal, Platform,
   Linking, Pressable, RefreshControl, ScrollView, StatusBar as NativeStatusBar,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
@@ -18,10 +19,11 @@ const C = {
 };
 const API_KEY = 'boma.mobile.apiBase.v1';
 const JOURNAL_KEY = 'boma.mobile.journal.v1';
-const PAIRS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'NZD/USD', 'USD/CAD', 'USD/CHF', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY', 'EUR/AUD', 'AUD/JPY', 'XAU/USD', 'XAG/USD', 'BTC/USD', 'BTC/USDT'];
+const PAIRS = ['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'NZD/USD', 'USD/CAD', 'USD/CHF', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY', 'EUR/AUD', 'AUD/JPY', 'XAG/USD', 'BTC/USD', 'BTC/USDT'];
 const LIVE_TIMES = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 const HORIZONS = ['Scalping', 'Day trading', 'Swing trading', 'Position trading'];
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'NGN'];
+const APP_PIN_KEY = 'boma.mobile.appPin.v1';
 const ALERT_FRAMES: Record<string,string[]> = {'Scalping':['1m','5m'],'Day trading':['5m','15m','30m','1H'],'Swing trading':['15m','30m','1H','4H'],'Position trading':['4H','1D']};
 
 Notifications.setNotificationHandler({handleNotification: async () => ({shouldShowBanner:true, shouldShowList:true, shouldPlaySound:true, shouldSetBadge:false})});
@@ -58,6 +60,13 @@ function pairMarket(pair: string) { return pair.startsWith('BTC/') ? 'CRYPTO · 
 
 export default function App() {
   const [ready, setReady] = useState(false);
+  const [pinPhase, setPinPhase] = useState<'loading'|'create'|'confirm'|'unlock'|'ready'>('loading');
+  const [pinDigits, setPinDigits] = useState('');
+  const [firstPin, setFirstPin] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  const savedPin = useRef<string|null>(null);
+  const pinInput = useRef<TextInput|null>(null);
   const [splashMinimumDone, setSplashMinimumDone] = useState(false);
   const [splashHidden, setSplashHidden] = useState(false);
   const [tab, setTab] = useState<'Analysis' | 'Journal' | 'Risk' | 'Account'>('Analysis');
@@ -136,16 +145,70 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [savedBase, savedJournal] = await Promise.all([
-          AsyncStorage.getItem(API_KEY), AsyncStorage.getItem(JOURNAL_KEY),
+        const [savedBase, savedJournal, savedPinValue] = await Promise.all([
+          AsyncStorage.getItem(API_KEY), AsyncStorage.getItem(JOURNAL_KEY), SecureStore.getItemAsync(APP_PIN_KEY),
         ]);
         const initialBase = tidyBase(savedBase || process.env.EXPO_PUBLIC_BOMA_API_URL || 'https://boma-mu.vercel.app');
         setApiBase(initialBase);
         if (savedJournal) setJournal(JSON.parse(savedJournal));
-      } catch { /* The chart desk can start with local defaults. */ }
+        savedPin.current = savedPinValue;
+        setPinPhase(savedPinValue ? 'unlock' : 'create');
+      } catch {
+        setPinError('Secure code storage is unavailable. Try restarting the app.');
+        setPinPhase('create');
+      }
       finally { setReady(true); }
     })();
   }, []);
+
+  useEffect(() => {
+    if (pinPhase === 'create' || pinPhase === 'confirm' || pinPhase === 'unlock') {
+      const timer = setTimeout(() => pinInput.current?.focus(), 220);
+      return () => clearTimeout(timer);
+    }
+  }, [pinPhase]);
+
+  useEffect(() => {
+    let previous = AppState.currentState;
+    const subscription = AppState.addEventListener('change', next => {
+      if (previous === 'active' && next !== 'active' && savedPin.current) {
+        setPinDigits(''); setPinError(''); setPinPhase('unlock');
+      }
+      previous = next;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  async function submitPin() {
+    if (pinDigits.length !== 6 || pinBusy) return;
+    setPinBusy(true); setPinError('');
+    try {
+      if (pinPhase === 'create') {
+        setFirstPin(pinDigits); setPinDigits(''); setPinPhase('confirm');
+      } else if (pinPhase === 'confirm') {
+        if (pinDigits !== firstPin) {
+          setFirstPin(''); setPinDigits(''); setPinPhase('create'); setPinError('Codes did not match. Create your code again.');
+        } else {
+          await SecureStore.setItemAsync(APP_PIN_KEY, pinDigits);
+          savedPin.current = pinDigits; setPinDigits(''); setPinPhase('ready');
+        }
+      } else if (pinPhase === 'unlock') {
+        if (pinDigits === savedPin.current) { setPinDigits(''); setPinPhase('ready'); }
+        else { setPinDigits(''); setPinError('That code is incorrect. Try again.'); }
+      }
+    } catch {
+      setPinError('Could not save the code securely. Please try again.');
+    } finally { setPinBusy(false); }
+  }
+  function resetPinAndSignIn() {
+    Alert.alert('Reset access code?', 'You will be signed out on this device and asked to sign in again.', [
+      {text:'Cancel',style:'cancel'},
+      {text:'Reset and sign out',style:'destructive',onPress:async()=>{
+        try { await SecureStore.deleteItemAsync(APP_PIN_KEY); } catch {}
+        savedPin.current=null; setPinDigits(''); setFirstPin(''); setPinError(''); setAccountToken(''); setAccountUser(null); setAccountMode('login'); setAccountMessage('Sign in or create an account to pair your MetaTrader terminal.'); setPinPhase('ready');
+      }},
+    ]);
+  }
 
   const checkApi = useCallback(async (base = apiBase) => {
     const root = tidyBase(base);
@@ -257,6 +320,7 @@ export default function App() {
       const deviceData = await devicesResponse.json();
       if (!devicesResponse.ok) throw new Error(deviceData.error || 'Could not load paired terminals.');
       setAccountToken(payload.token); setAccountUser(payload.user); setAccountMessage(`Signed in as ${payload.user.email}.`); setPairedDevices(deviceData.devices || []);
+      if (!savedPin.current) setPinPhase('create');
     } catch (error) { setAccountMessage(error instanceof Error ? error.message : 'Account request failed.'); }
   }
   useEffect(() => {
@@ -376,6 +440,21 @@ export default function App() {
   }
 
   if (!splashHidden) return <SafeAreaProvider><SafeAreaView style={s.loadingPage}><NativeStatusBar barStyle="dark-content"/><Animated.View style={[s.loadingLockup,{opacity:splashOpacity}]}><View style={s.loadingMark}><Text style={s.loadingMarkText}>B</Text></View><Text style={s.loadingBrand}>boma<Text style={{color:'#758D6D'}}>.</Text></Text><Text style={s.loadingText}>Preparing your workspace</Text><View style={s.loadingTrack}><Animated.View style={[s.loadingBar,{transform:[{translateX:splashBar.interpolate({inputRange:[0,1],outputRange:[-38,90]})}]}]}/></View></Animated.View></SafeAreaView></SafeAreaProvider>;
+
+  if (pinPhase !== 'ready') return <SafeAreaProvider><SafeAreaView style={s.pinPage}><NativeStatusBar barStyle="dark-content"/><View style={s.pinContent}>
+    <View style={s.authBrand}><View style={s.authBrandMark}><Text style={s.authBrandMarkText}>B</Text></View><Text style={s.brand}>boma<Text style={{color:'#799170'}}>.</Text></Text></View>
+    <Text style={s.pinEyebrow}>PRIVATE WORKSPACE</Text>
+    <Text style={s.pinTitle}>{pinPhase==='create'?'Create your access code':pinPhase==='confirm'?'Confirm your code':'Enter your access code'}</Text>
+    <Text style={s.pinCopy}>{pinPhase==='create'?'Set a six-digit code to protect Boma on this device.':pinPhase==='confirm'?'Enter the same six digits once more.':'Boma locked when you left the app.'}</Text>
+    <Pressable onPress={()=>pinInput.current?.focus()} style={s.pinCells} accessibilityLabel="Six digit access code">
+      {Array.from({length:6},(_,index)=><View key={index} style={[s.pinCell,pinDigits.length>index&&s.pinCellFilled]}><Text style={s.pinCellText}>{pinDigits.length>index?'•':''}</Text></View>)}
+      <TextInput ref={pinInput} value={pinDigits} onChangeText={value=>{setPinDigits(value.replace(/\D/g,'').slice(0,6));setPinError('');}} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus accessibilityLabel="Enter six digit access code" style={s.pinCapture} onSubmitEditing={submitPin}/>
+    </Pressable>
+    <Text style={s.pinError} accessibilityLiveRegion="polite">{pinError}</Text>
+    <Pressable onPress={submitPin} disabled={pinDigits.length!==6||pinBusy} style={[s.pinButton,(pinDigits.length!==6||pinBusy)&&s.pinButtonDisabled]}><Text style={s.pinButtonText}>{pinBusy?'Saving…':pinPhase==='create'?'Continue':pinPhase==='confirm'?'Set access code':'Unlock Boma'}</Text></Pressable>
+    {pinPhase==='unlock'&&<Pressable onPress={resetPinAndSignIn} style={s.pinForgot}><Text style={s.authSwitchText}>Forgot code? Sign in again</Text></Pressable>}
+    <Text style={s.pinFootnote}>Your code is stored securely on this device. Resetting it signs you out here.</Text>
+  </View></SafeAreaView></SafeAreaProvider>;
 
   if (!accountUser) return <SafeAreaProvider><SafeAreaView style={s.authPage}><NativeStatusBar barStyle="dark-content"/><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={s.authKeyboard}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled" bounces={false}>
     <View style={s.authHero}>
@@ -590,7 +669,7 @@ function JournalCard({item,onResult,onDelete,onEdit}:{item:JournalEntry;onResult
 function JournalLevel({label,value}:{label:string;value:string}) { return <View style={{flex:1}}><Text style={s.label}>{label}</Text><Text numberOfLines={1} style={s.journalLevelValue}>{value}</Text></View>; }
 
 const s = StyleSheet.create({
-  app:{flex:1,backgroundColor:C.paper},authPage:{flex:1,backgroundColor:C.white},authKeyboard:{flex:1},authContent:{flexGrow:1,width:'100%',maxWidth:520,alignSelf:'center',backgroundColor:C.white},authHero:{minHeight:315,paddingHorizontal:27,paddingTop:27,paddingBottom:23,backgroundColor:C.darkGreen},authBrand:{flexDirection:'row',alignItems:'center',gap:9,marginBottom:28},authBrandMark:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:'#526753'},authBrandMarkText:{color:'#F5F5EF',fontSize:19.6,fontWeight:'700'},authBrandWord:{color:'#F5F5EF',fontSize:20.58,fontWeight:'800',letterSpacing:-1},authBrandDot:{color:'#A9BC9F'},authEyebrow:{color:'#AAB9A7',fontSize:10.78,fontWeight:'600',letterSpacing:1},authTitle:{marginTop:12,color:'#FFFFFF',fontSize:28.42,lineHeight:34,fontWeight:'600',letterSpacing:-.8},authCopy:{maxWidth:360,marginTop:10,color:'#D2DBD0',fontSize:13.72,lineHeight:22},authHeroNote:{flexDirection:'row',alignItems:'flex-start',gap:12,marginTop:20,paddingTop:14,borderTopWidth:1,borderTopColor:'#FFFFFF28'},authHeroNumber:{color:'#B6C7AC',fontSize:11.76},authHeroNoteText:{color:'#E3E9E1',fontSize:11.76,lineHeight:19},authFormPanel:{flexGrow:1,paddingHorizontal:27,paddingTop:27,paddingBottom:23,backgroundColor:C.white},authFormOverline:{color:C.muted,fontSize:10.78,fontWeight:'600',letterSpacing:1},authFormTitle:{marginTop:22,color:C.ink,fontSize:24.5,lineHeight:31,fontWeight:'600',letterSpacing:-.7},authFormDescription:{marginTop:5,color:C.muted,fontSize:12.74,lineHeight:20},authFields:{marginTop:22},passwordToggle:{width:36,height:36,alignItems:'center',justifyContent:'center',marginRight:-5},passwordEye:{width:18,height:11,alignItems:'center',justifyContent:'center',borderWidth:1.4,borderColor:C.muted,borderRadius:10},passwordPupil:{width:4,height:4,borderRadius:2,backgroundColor:C.muted},passwordSlash:{position:'absolute',width:22,height:1.5,backgroundColor:C.muted,transform:[{rotate:'42deg'}]},authButtonWrap:{marginTop:5,borderRadius:7},authButton:{overflow:'hidden'},authSwitch:{alignSelf:'center',paddingVertical:13},authSwitchText:{color:C.greenText,fontSize:12.74,fontWeight:'600'},authStatus:{marginTop:5,padding:10,borderWidth:1,borderColor:C.line,borderRadius:5,backgroundColor:C.paper,color:C.muted,fontSize:12.74,lineHeight:19},authFooter:{marginTop:'auto',paddingTop:20,color:C.faint,fontSize:9.8,lineHeight:16,letterSpacing:.7},loadingPage:{flex:1,alignItems:'center',justifyContent:'center',gap:12,backgroundColor:C.paper},
+  app:{flex:1,backgroundColor:C.paper},authPage:{flex:1,backgroundColor:C.white},pinPage:{flex:1,justifyContent:'center',paddingHorizontal:20,backgroundColor:C.paper},pinContent:{width:'100%',maxWidth:430,alignSelf:'center',padding:24,borderWidth:1,borderColor:C.line,borderRadius:12,backgroundColor:C.white},pinEyebrow:{marginTop:12,color:C.greenText,fontSize:10.78,fontWeight:'700',letterSpacing:1},pinTitle:{marginTop:10,color:C.ink,fontSize:25.48,lineHeight:32,fontWeight:'600',letterSpacing:-.6},pinCopy:{marginTop:7,color:C.muted,fontSize:13.72,lineHeight:21},pinCells:{position:'relative',flexDirection:'row',justifyContent:'space-between',gap:7,marginTop:24},pinCell:{flex:1,maxWidth:52,height:54,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.line,borderRadius:7,backgroundColor:C.card},pinCellFilled:{borderColor:'#8FA58A',backgroundColor:C.greenSoft},pinCellText:{color:C.green,fontSize:22,fontWeight:'700'},pinCapture:{position:'absolute',top:0,right:0,bottom:0,left:0,opacity:0,color:'transparent'},pinError:{minHeight:42,marginTop:12,color:C.red,fontSize:12.74,lineHeight:18},pinButton:{minHeight:47,alignItems:'center',justifyContent:'center',borderRadius:7,backgroundColor:C.green},pinButtonDisabled:{opacity:.45},pinButtonText:{color:C.white,fontSize:13.72,fontWeight:'600'},pinForgot:{alignSelf:'center',paddingVertical:10},pinFootnote:{marginTop:14,color:C.faint,fontSize:10.78,lineHeight:16},authKeyboard:{flex:1},authContent:{flexGrow:1,width:'100%',maxWidth:520,alignSelf:'center',backgroundColor:C.white},authHero:{minHeight:315,paddingHorizontal:27,paddingTop:27,paddingBottom:23,backgroundColor:C.darkGreen},authBrand:{flexDirection:'row',alignItems:'center',gap:9,marginBottom:28},authBrandMark:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:'#526753'},authBrandMarkText:{color:'#F5F5EF',fontSize:19.6,fontWeight:'700'},authBrandWord:{color:'#F5F5EF',fontSize:20.58,fontWeight:'800',letterSpacing:-1},authBrandDot:{color:'#A9BC9F'},authEyebrow:{color:'#AAB9A7',fontSize:10.78,fontWeight:'600',letterSpacing:1},authTitle:{marginTop:12,color:'#FFFFFF',fontSize:28.42,lineHeight:34,fontWeight:'600',letterSpacing:-.8},authCopy:{maxWidth:360,marginTop:10,color:'#D2DBD0',fontSize:13.72,lineHeight:22},authHeroNote:{flexDirection:'row',alignItems:'flex-start',gap:12,marginTop:20,paddingTop:14,borderTopWidth:1,borderTopColor:'#FFFFFF28'},authHeroNumber:{color:'#B6C7AC',fontSize:11.76},authHeroNoteText:{color:'#E3E9E1',fontSize:11.76,lineHeight:19},authFormPanel:{flexGrow:1,paddingHorizontal:27,paddingTop:27,paddingBottom:23,backgroundColor:C.white},authFormOverline:{color:C.muted,fontSize:10.78,fontWeight:'600',letterSpacing:1},authFormTitle:{marginTop:22,color:C.ink,fontSize:24.5,lineHeight:31,fontWeight:'600',letterSpacing:-.7},authFormDescription:{marginTop:5,color:C.muted,fontSize:12.74,lineHeight:20},authFields:{marginTop:22},passwordToggle:{width:36,height:36,alignItems:'center',justifyContent:'center',marginRight:-5},passwordEye:{width:18,height:11,alignItems:'center',justifyContent:'center',borderWidth:1.4,borderColor:C.muted,borderRadius:10},passwordPupil:{width:4,height:4,borderRadius:2,backgroundColor:C.muted},passwordSlash:{position:'absolute',width:22,height:1.5,backgroundColor:C.muted,transform:[{rotate:'42deg'}]},authButtonWrap:{marginTop:5,borderRadius:7},authButton:{overflow:'hidden'},authSwitch:{alignSelf:'center',paddingVertical:13},authSwitchText:{color:C.greenText,fontSize:12.74,fontWeight:'600'},authStatus:{marginTop:5,padding:10,borderWidth:1,borderColor:C.line,borderRadius:5,backgroundColor:C.paper,color:C.muted,fontSize:12.74,lineHeight:19},authFooter:{marginTop:'auto',paddingTop:20,color:C.faint,fontSize:9.8,lineHeight:16,letterSpacing:.7},loadingPage:{flex:1,alignItems:'center',justifyContent:'center',gap:12,backgroundColor:C.paper},
   header:{height:56,paddingHorizontal:20,flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:C.paper},brandLine:{flexDirection:'row',alignItems:'center',gap:8},brandMark:{width:30,height:30,borderRadius:8,backgroundColor:C.darkGreen,alignItems:'center',justifyContent:'center'},brandMarkText:{fontSize:18.62,fontWeight:'700',color:'#F5F5EF'},brand:{fontSize:20.58,fontWeight:'800',letterSpacing:-1,color:C.ink},accountHeaderButton:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:19,backgroundColor:C.white,borderWidth:1,borderColor:C.line},accountUserIcon:{width:20,height:20,alignItems:'center',justifyContent:'flex-end'},accountUserHead:{width:7,height:7,borderRadius:4,borderWidth:1.5,borderColor:C.green},accountUserShoulders:{width:15,height:8,marginTop:2,borderTopLeftRadius:8,borderTopRightRadius:8,borderWidth:1.5,borderBottomWidth:0,borderColor:C.green},accountEmailText:{marginTop:12,color:C.ink,fontSize:14.7,fontWeight:'600'},
   scroll:{flex:1},content:{paddingHorizontal:18,paddingTop:16,paddingBottom:30},eyebrow:{flexDirection:'row',alignItems:'center',gap:7,marginBottom:12},eyebrowText:{color:C.muted,fontSize:11.76,fontWeight:'600',letterSpacing:1.1},statusDot:{width:6,height:6,borderRadius:3,marginLeft:'auto'},statusText:{fontSize:10.78,letterSpacing:.7,color:C.muted},hero:{color:C.ink,fontSize:34.3,lineHeight:39,fontWeight:'600',letterSpacing:-1.6},heroLeading:{fontSize:29.3265},heroTrailing:{fontSize:32.585},heroSub:{marginTop:8,marginBottom:19,color:C.muted,fontSize:14.7,lineHeight:20},pageTitle:{marginTop:12,color:C.ink,fontSize:31.36,fontWeight:'600',letterSpacing:-1.1},
   card:{backgroundColor:C.white,borderWidth:1,borderColor:C.line,borderRadius:11,padding:15,marginBottom:13,shadowColor:'#263529',shadowOpacity:.025,shadowRadius:8,shadowOffset:{width:0,height:2},elevation:1},inputCard:{padding:14},label:{color:C.muted,fontSize:10.78,fontWeight:'600',letterSpacing:.8},
