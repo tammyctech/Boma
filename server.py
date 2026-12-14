@@ -1218,7 +1218,7 @@ class BomaHandler(BaseHTTPRequestHandler):
             account = {
                 "balance": self.number(fields.get("balance"), "account balance", 0.01, 1_000_000_000),
                 "currency": self.choice(fields.get("currency", "USD"), ("USD", "EUR", "GBP", "NGN"), "account currency"),
-                "risk_percent": self.number(fields.get("risk_percent"), "risk percentage", 0.1, 5),
+                "risk_percent": self.number(fields.get("risk_percent"), "risk percentage", 0.01, 5),
                 "stop_distance": self.number(fields.get("stop_distance"), "stop distance", 0.1, 1_000_000),
                 "pip_value": self.number(fields.get("pip_value"), "pip value", 0.01, 1_000_000),
             }
@@ -1249,7 +1249,7 @@ class BomaHandler(BaseHTTPRequestHandler):
             account = {
                 "balance": self.number(str(payload.get("balance", "")), "account balance", 0.01, 1_000_000_000),
                 "currency": self.choice(payload.get("currency", "USD"), ("USD", "EUR", "GBP", "NGN"), "account currency"),
-                "risk_percent": self.number(str(payload.get("risk_percent", "")), "risk percentage", 0.1, 5),
+                "risk_percent": self.number(str(payload.get("risk_percent", "")), "risk percentage", 0.01, 5),
                 "stop_distance": self.number(str(payload.get("stop_distance", "1")), "stop distance", 0.1, 1_000_000),
                 "pip_value": self.number(str(payload.get("pip_value", "1")), "pip value", 0.01, 1_000_000),
             }
@@ -1320,7 +1320,7 @@ class BomaHandler(BaseHTTPRequestHandler):
             target = self.number(str(payload.get("take_profit", "")), "take-profit price", 0.00000001, 1_000_000_000)
             lots = self.number(str(payload.get("lots", "")), "lot size", 0.00000001, 1000)
             balance = self.number(str(payload.get("balance", "")), "account balance", 0.01, 1_000_000_000)
-            risk_percent = self.number(str(payload.get("risk_percent", "")), "risk percentage", 0.1, 5)
+            risk_percent = self.number(str(payload.get("risk_percent", "")), "risk percentage", 0.01, 5)
             if direction == "BUY":
                 risk_distance, reward_distance = entry - stop, target - entry
             else:

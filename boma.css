@@ -121,7 +121,7 @@
 .mobile-lock-card .section-kicker { color: var(--green); }
 .mobile-lock-kicker { margin-left: auto; color: var(--green); font-weight: 700; text-align: right; }
 .mobile-lock-card h1 { margin: 12px 0 0; color: var(--ink); font: 600 25.48px/1.25 var(--display); letter-spacing: -.7px; }
-.mobile-lock-card h1.mobile-pin-unlock-title { font-size: 17px; line-height: 1.3; font-weight: 400; text-align: center; letter-spacing: 0; }
+.mobile-lock-card h1.mobile-pin-unlock-title { font-size: 14px; line-height: 1.3; font-weight: 400; text-align: center; letter-spacing: 0; }
 .mobile-lock-card > p:not(.section-kicker) { margin: 8px 0 0; color: var(--muted); font-size: 13.72px; line-height: 1.5; }
 .mobile-pin-fields { display: flex; justify-content: center; gap: 12px; margin-top: 25px; }
 .mobile-pin-cell { display: block; width: 13px; height: 13px; border: 1px solid var(--line-strong); border-radius: 50%; background: #FFFFFF; }

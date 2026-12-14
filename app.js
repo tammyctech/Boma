@@ -800,6 +800,12 @@ function numericLevel(value) {
   return Number(String(value ?? '').replaceAll(',', '').match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
 }
 
+function selectedRiskPercent() {
+  const balance = Math.max(0, Number(document.querySelector('#balance').value) || 0);
+  const amount = Math.max(0, Number(document.querySelector('#risk').value) || 0);
+  return balance ? Math.min(5, amount / balance * 100) : 0;
+}
+
 function brokerSymbolFor(pair) {
   const normalized = String(pair || pairSelect.value).replaceAll('/', '').toUpperCase();
   return `${normalized}m`;
@@ -907,7 +913,7 @@ document.querySelector('#trade-form').addEventListener('submit', async event => 
         order_type: document.querySelector('#trade-order-type').value, broker_symbol: document.querySelector('#trade-symbol').value.trim(),
         entry: document.querySelector('#trade-entry').value, stop_loss: document.querySelector('#trade-stop').value,
         take_profit: document.querySelector('#trade-take-profit').value, lots: document.querySelector('#trade-lots').value,
-        balance: document.querySelector('#balance').value, risk_percent: document.querySelector('#risk').value,
+        balance: document.querySelector('#balance').value, risk_percent: selectedRiskPercent(),
       }),
     });
     const payload = await response.json();
@@ -1025,7 +1031,7 @@ analyzeButton.addEventListener('click', async () => {
         instrument: pairSelect.value, timeframe: document.querySelector('#live-timeframe').value,
         trading_style: document.querySelector('#trading-style').value,
         balance: document.querySelector('#balance').value, currency: document.querySelector('#currency').value,
-        risk_percent: document.querySelector('#risk').value, stop_distance: document.querySelector('#stop-distance').value,
+        risk_percent: selectedRiskPercent(), stop_distance: document.querySelector('#stop-distance').value,
         pip_value: document.querySelector('#pip-value').value,
       }),
     });
@@ -1225,12 +1231,12 @@ document.querySelectorAll('.bottom-nav-item').forEach(link => link.addEventListe
 function updateSizing() {
   const balance = Math.max(0, Number(document.querySelector('#balance').value) || 0);
   const riskInput = document.querySelector('#risk');
-  if (Number(riskInput.value) > 5) riskInput.value = '5';
-  const risk = Math.max(0, Number(riskInput.value) || 0);
+  const requestedRiskAmount = Math.max(0, Number(riskInput.value) || 0);
+  const amount = Math.min(requestedRiskAmount, balance * 0.05);
   const stop = Math.max(0, Number(document.querySelector('#stop-distance').value) || 0);
   const pipValue = Math.max(0, Number(document.querySelector('#pip-value').value) || 0);
   const currency = document.querySelector('#currency').value;
-  const amount = balance * risk / 100;
+  document.querySelector('#risk-currency').textContent = currency;
   const liveBtcUsdt = pairSelect.value === 'BTC/USDT';
   const size = liveBtcUsdt ? (currency === 'USD' && stop ? amount / stop : 0) : (stop && pipValue ? amount / (stop * pipValue) : 0);
   document.querySelector('#currency-label').textContent = currency;
