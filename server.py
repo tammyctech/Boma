@@ -303,33 +303,30 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     lower_low = min(item["low"] for item in recent) < min(item["low"] for item in prior)
     momentum_up = closes[-1] > closes[-1 - momentum_bars]
     momentum_down = closes[-1] < closes[-1 - momentum_bars]
+    rsi_bull_floor = 50 if trading_style == "Scalping" else 45
+    rsi_bear_ceiling = 50 if trading_style == "Scalping" else 55
     bullish_checks = (
         close > ema_fast, ema_fast > ema_slow, fast_rising, momentum_up,
-        50 <= rsi <= 78, higher_high and higher_low,
+        rsi_bull_floor <= rsi <= 78, higher_high and higher_low,
     )
     bearish_checks = (
         close < ema_fast, ema_fast < ema_slow, fast_falling, momentum_down,
-        22 <= rsi <= 50, lower_high and lower_low,
+        22 <= rsi <= rsi_bear_ceiling, lower_high and lower_low,
     )
-    if trading_style == "Scalping":
-        # Keep the faster horizon strict because short-term noise produces
-        # frequent false direction changes.
-        bullish_alignment = all(bullish_checks)
-        bearish_alignment = all(bearish_checks)
-    else:
-        # Longer horizons can be valid before a complete new swing sequence
-        # forms. Require aligned price/EMA trend plus either momentum or swing
-        # confirmation, while rejecting RSI extremes.
-        bullish_alignment = (
-            close > ema_fast and ema_fast > ema_slow and fast_rising
-            and (momentum_up or (higher_high and higher_low))
-            and 45 <= rsi <= 78
-        )
-        bearish_alignment = (
-            close < ema_fast and ema_fast < ema_slow and fast_falling
-            and (momentum_down or (lower_high and lower_low))
-            and 22 <= rsi <= 55
-        )
+    # A complete pair of higher highs/higher lows is useful confirmation but
+    # can lag a valid trend continuation for hours, especially on gold. Keep
+    # the three core trend checks and RSI guard, then accept either fresh
+    # momentum or a completed swing structure as the final confirmation.
+    bullish_alignment = (
+        close > ema_fast and ema_fast > ema_slow and fast_rising
+        and (momentum_up or (higher_high and higher_low))
+        and rsi_bull_floor <= rsi <= 78
+    )
+    bearish_alignment = (
+        close < ema_fast and ema_fast < ema_slow and fast_falling
+        and (momentum_down or (lower_high and lower_low))
+        and 22 <= rsi <= rsi_bear_ceiling
+    )
     bullish_alignment_count = sum(bullish_checks)
     bearish_alignment_count = sum(bearish_checks)
     direction = "bullish" if bullish_alignment else "bearish" if bearish_alignment else "neutral"
@@ -380,9 +377,9 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     direction_word = direction if direction != "neutral" else "neutral"
     if not timeframe_supported:
         reason = f"{trading_style} is configured for {', '.join(supported_timeframes)} candles. The selected {timeframe} timeframe does not fit this horizon."
-    elif trading_style == "Scalping" and rsi >= 78 and ema_fast > ema_slow and higher_high and higher_low:
+    elif trading_style == "Scalping" and rsi > 78 and ema_fast > ema_slow and higher_high and higher_low:
         reason = f"Scalp BUY blocked: RSI ({rsi_period}) is overbought at {rsi:.1f} and recent momentum is {'flat' if not momentum_up else 'still rising'}. Wait for RSI to cool and a fresh candle close before considering an entry."
-    elif trading_style == "Scalping" and rsi <= 22 and ema_fast < ema_slow and lower_high and lower_low:
+    elif trading_style == "Scalping" and rsi < 22 and ema_fast < ema_slow and lower_high and lower_low:
         reason = f"Scalp SELL blocked: RSI ({rsi_period}) is oversold at {rsi:.1f} and recent momentum is {'flat' if not momentum_down else 'still falling'}. Wait for RSI to recover and a fresh candle close before considering an entry."
     elif direction == "neutral":
         missing = []
@@ -424,7 +421,7 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
         "risk_level": "High" if atr / close > 0.04 else "Medium" if atr / close > 0.015 else "Low",
         "market_structure": f"{trend}; {structure}",
         "confidence_basis": (
-            f"{alignment_count} of six checks align for the {direction} read; longer-horizon reads require aligned price and EMA trend, momentum or swing confirmation, and non-extreme RSI. This describes chart clarity, not a statistically validated probability."
+            f"{alignment_count} of six checks align for the {direction} read; the rule requires aligned price and EMA trend, momentum or swing confirmation, and RSI within the {trading_style.lower()} range. This describes chart clarity, not a statistically validated probability."
             if direction != "neutral" else
             f"Only {alignment_count} of six checks align in the strongest direction; mixed or missing confirmation lowers chart clarity. This is not a win probability."
         ),
