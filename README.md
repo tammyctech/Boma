@@ -31,7 +31,7 @@ The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for 
 - Live candlesticks for supported pairs: BTC/USDT uses Binance Spot; forex pairs, XAU/USD, XAG/USD, and BTC/USD use BiQuote's indicative feed. Boma blocks feeds when the market is closed or the quote is stale.
 - Live analysis checks EMA trend, RSI, swing structure, and minimum risk-to-reward on 1m, 5m, 15m, 30m, 1H, 4H, and 1D candles.
 - Pair, timeframe, and trade horizon selection (scalping, day, swing, or position).
-- Position sizing from balance, risk, stop distance, currency, and user-supplied pip value per standard lot; risk is capped at 1% per trade.
+- Position sizing from balance, risk, stop distance, currency, and user-supplied pip value per standard lot; risk defaults to 1% and can be set up to 5% per trade.
 - On-device trade journal for saving plans and tracking outcomes.
 - Opt-in server-side market scans every three minutes with Expo mobile push alerts for new qualifying BUY/SELL setups. Alerts are deduplicated, include entry/stop/target levels, and never submit orders.
 - Optional authenticated Exness MT4/MT5 execution bridge with user-confirmed tickets and platform-specific desktop EAs.

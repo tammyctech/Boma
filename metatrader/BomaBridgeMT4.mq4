@@ -1,5 +1,5 @@
 #property strict
-#property version   "1.01"
+#property version   "1.02"
 #property description "Receives user-confirmed Boma tickets and submits them to the logged-in MT4 account."
 
 input string BomaApiRoot = "https://boma-mu.vercel.app";
@@ -234,7 +234,7 @@ void ExecuteTicket(string &fields[])
    if(stopDistance<stopLevel || MathAbs(target-validationPrice)<stopLevel || (orderType!="MARKET" && MathAbs(orderPrice-market)<stopLevel))
      { Reject(id,"Broker minimum stop or pending-entry distance would be violated."); return; }
    double riskMoney=(stopDistance/tickSize)*tickValue*lots;
-   double maxRisk=AccountBalance()*MathMin(riskPercent,1.0)/100.0;
+   double maxRisk=AccountBalance()*MathMin(riskPercent,5.0)/100.0;
    if(riskMoney<=0 || riskMoney>maxRisk)
      {
       double safeLots=0;

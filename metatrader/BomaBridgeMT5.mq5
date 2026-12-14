@@ -1,5 +1,5 @@
 #property strict
-#property version   "1.01"
+#property version   "1.02"
 #property description "Receives user-confirmed Boma tickets and submits them to the logged-in MT5 account."
 
 #include <Trade/Trade.mqh>
@@ -270,7 +270,7 @@ void ExecuteTicket(string &fields[])
    double projectedProfit=0.0;
    if(!OrderCalcProfit(orderCalcType,symbol,lots,validationPrice,stop,projectedProfit))
      { Reject(id,"MT5 could not calculate the loss at stop for this symbol."); return; }
-   double maxRisk=AccountInfoDouble(ACCOUNT_BALANCE)*MathMin(riskPercent,1.0)/100.0;
+   double maxRisk=AccountInfoDouble(ACCOUNT_BALANCE)*MathMin(riskPercent,5.0)/100.0;
    if(MathAbs(projectedProfit)>maxRisk)
      {
       double estimatedLoss=MathAbs(projectedProfit);

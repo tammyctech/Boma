@@ -1088,7 +1088,7 @@ document.querySelectorAll('.bottom-nav-item').forEach(link => link.addEventListe
 function updateSizing() {
   const balance = Math.max(0, Number(document.querySelector('#balance').value) || 0);
   const riskInput = document.querySelector('#risk');
-  if (Number(riskInput.value) > 1) riskInput.value = '1';
+  if (Number(riskInput.value) > 5) riskInput.value = '5';
   const risk = Math.max(0, Number(riskInput.value) || 0);
   const stop = Math.max(0, Number(document.querySelector('#stop-distance').value) || 0);
   const pipValue = Math.max(0, Number(document.querySelector('#pip-value').value) || 0);
