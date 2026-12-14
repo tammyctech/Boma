@@ -1,5 +1,5 @@
 #property strict
-#property version   "1.00"
+#property version   "1.01"
 #property description "Receives user-confirmed Boma tickets and submits them to the logged-in MT4 account."
 
 input string BomaApiRoot = "https://boma-mu.vercel.app";
@@ -236,7 +236,22 @@ void ExecuteTicket(string &fields[])
    double riskMoney=(stopDistance/tickSize)*tickValue*lots;
    double maxRisk=AccountBalance()*MathMin(riskPercent,1.0)/100.0;
    if(riskMoney<=0 || riskMoney>maxRisk)
-     { Reject(id,"Estimated loss at stop exceeds the selected risk cap using current MT4 contract values."); return; }
+     {
+      double safeLots=0;
+      if(riskMoney>0) safeLots=MathFloor((lots*maxRisk/riskMoney)/lotStep+1e-9)*lotStep;
+      safeLots=NormalizeDouble(safeLots,VolumeDigits(lotStep));
+      string currency=AccountCurrency();
+      string message="Estimated stop loss is about "+DoubleToString(riskMoney,2)+" "+currency+
+         "; the selected risk cap is "+DoubleToString(maxRisk,2)+" "+currency+".";
+      if(safeLots<minLot)
+         message+=" Even the broker minimum volume ("+DoubleToString(minLot,VolumeDigits(lotStep))+
+            " lots) exceeds the cap at the current quote. Do not send this order.";
+      else
+         message+=" At the current quote, use no more than approximately "+
+            DoubleToString(safeLots,VolumeDigits(lotStep))+" lots, then review the ticket again.";
+      Reject(id,message);
+      return;
+     }
    if(AccountFreeMarginCheck(symbol,buy ? OP_BUY : OP_SELL,lots)<=0)
      { Reject(id,"Insufficient free margin for this order."); return; }
    GlobalVariableSet(seenKey,1.0);

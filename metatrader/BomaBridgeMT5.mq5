@@ -1,5 +1,5 @@
 #property strict
-#property version   "1.00"
+#property version   "1.01"
 #property description "Receives user-confirmed Boma tickets and submits them to the logged-in MT5 account."
 
 #include <Trade/Trade.mqh>
@@ -272,7 +272,22 @@ void ExecuteTicket(string &fields[])
      { Reject(id,"MT5 could not calculate the loss at stop for this symbol."); return; }
    double maxRisk=AccountInfoDouble(ACCOUNT_BALANCE)*MathMin(riskPercent,1.0)/100.0;
    if(MathAbs(projectedProfit)>maxRisk)
-     { Reject(id,"Estimated loss at stop exceeds the selected risk cap using current MT5 contract values."); return; }
+     {
+      double estimatedLoss=MathAbs(projectedProfit);
+      double safeLots=MathFloor((lots*maxRisk/estimatedLoss)/lotStep+1e-9)*lotStep;
+      safeLots=NormalizeDouble(safeLots,VolumeDigits(lotStep));
+      string currency=AccountInfoString(ACCOUNT_CURRENCY);
+      string message="Estimated stop loss is about "+DoubleToString(estimatedLoss,2)+" "+currency+
+         "; the selected risk cap is "+DoubleToString(maxRisk,2)+" "+currency+".";
+      if(safeLots<minLot)
+         message+=" Even the broker minimum volume ("+DoubleToString(minLot,VolumeDigits(lotStep))+
+            " lots) exceeds the cap at the current quote. Do not send this order.";
+      else
+         message+=" At the current quote, use no more than approximately "+
+            DoubleToString(safeLots,VolumeDigits(lotStep))+" lots, then review the ticket again.";
+      Reject(id,message);
+      return;
+     }
    double margin=0.0;
    ENUM_ORDER_TYPE marginType=(buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL);
    if(!OrderCalcMargin(marginType,symbol,lots,validationPrice,margin) || margin>AccountInfoDouble(ACCOUNT_MARGIN_FREE))
