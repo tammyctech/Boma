@@ -7,13 +7,28 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
-    "plugins": [["expo-notifications", {"defaultChannel": "market-alerts", "color": "#405D43"}], "expo-secure-store"],
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "market-alerts",
+          "color": "#405D43"
+        }
+      ],
+      "expo-secure-store"
+    ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.tammyctech.boma"
+      "bundleIdentifier": "com.tammyctech.boma",
+      "icon": "./assets/icon.png"
     },
     "android": {
-      "package": "com.tammyctech.boma"
-    }
+      "package": "com.tammyctech.boma",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#34483A"
+      }
+    },
+    "icon": "./assets/icon.png"
   }
 }
