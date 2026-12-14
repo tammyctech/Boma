@@ -39,13 +39,14 @@ function closeSplash() {
 function isMobileWebMode() { return window.matchMedia('(max-width: 600px)').matches; }
 function resetMobilePinInputs() {
   mobilePinDigits = '';
-  if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}">${index < mobilePinDigits.length ? '•' : ''}</span>`).join('');
+  if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell${index < mobilePinDigits.length ? ' is-filled' : ''}" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}"></span>`).join('');
   updateMobilePinDisplay();
 }
 function setMobilePinStage(stage, message = '') {
   mobilePinStage = stage;
   const title = document.querySelector('#mobile-lock-title');
   const copy = document.querySelector('#mobile-lock-copy');
+  title?.classList.toggle('mobile-pin-unlock-title', stage === 'unlock');
   if (title) title.textContent = stage === 'create' ? 'Create your access code' : stage === 'confirm' ? 'Confirm your code' : 'Enter PIN to Proceed';
   if (copy) {
     copy.textContent = stage === 'create' ? 'Set a six-digit code to protect Boma on this device.' : stage === 'confirm' ? 'Enter the same six digits once more.' : '';
@@ -77,7 +78,7 @@ function leaveMobileLock() {
 function mobilePinValue() { return mobilePinDigits; }
 function updateMobilePinDisplay() {
   mobilePinKeypad?.setAttribute('aria-disabled', String(mobilePinBusy));
-  if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}">${index < mobilePinDigits.length ? '•' : ''}</span>`).join('');
+  if (mobilePinFields) mobilePinFields.innerHTML = Array.from({length:6},(_,index)=>`<span class="mobile-pin-cell${index < mobilePinDigits.length ? ' is-filled' : ''}" aria-label="${index < mobilePinDigits.length ? 'Digit entered' : `Digit ${index + 1} of 6`}"></span>`).join('');
 }
 async function hashMobilePin(pin, salt) {
   if (!window.crypto?.subtle) throw new Error('Secure code storage requires a secure browser connection.');
