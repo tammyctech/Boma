@@ -105,7 +105,7 @@ export default function App() {
   const [ticketSubmitting, setTicketSubmitting] = useState(false);
   const [apiBase, setApiBase] = useState('');
   const [apiState, setApiState] = useState<'unset' | 'checking' | 'ready' | 'offline'>('unset');
-  const [pair, setPair] = useState('BTC/USDT');
+  const [pair, setPair] = useState('XAU/USD');
   const [timeframe, setTimeframe] = useState('1H');
   const [horizon, setHorizon] = useState('');
   const [currency, setCurrency] = useState('USD');
