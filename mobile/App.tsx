@@ -18,7 +18,7 @@ const C = {
 };
 const API_KEY = 'boma.mobile.apiBase.v1';
 const JOURNAL_KEY = 'boma.mobile.journal.v1';
-const PAIRS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'BTC/USD', 'BTC/USDT'];
+const PAIRS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'NZD/USD', 'USD/CAD', 'USD/CHF', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY', 'EUR/AUD', 'AUD/JPY', 'XAU/USD', 'XAG/USD', 'BTC/USD', 'BTC/USDT'];
 const LIVE_TIMES = ['1m', '5m', '15m', '30m', '1H', '4H', '1D'];
 const HORIZONS = ['Scalping', 'Day trading', 'Swing trading', 'Position trading'];
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'NGN'];
@@ -52,9 +52,9 @@ function numericPrice(value?: string | number) {
   return Number.isFinite(parsed) ? String(parsed) : '';
 }
 function tidyBase(url: string) { return url.trim().replace(/\/+$/, ''); }
-function initials(pair: string) { return pair === 'XAU/USD' ? 'Au' : pair.split('/')[0].slice(0, 2); }
-function pairTitle(pair: string) { return pair === 'XAU/USD' ? 'GOLD / USD' : pair.replace('/', ' / '); }
-function pairMarket(pair: string) { return pair.startsWith('BTC/') ? 'CRYPTO · Bitcoin market' : pair.startsWith('XAU/') ? 'METAL · Gold spot' : 'FOREX · Currency market'; }
+function initials(pair: string) { return pair === 'XAU/USD' ? 'Au' : pair === 'XAG/USD' ? 'Ag' : pair.split('/')[0].slice(0, 2); }
+function pairTitle(pair: string) { return pair === 'XAU/USD' ? 'GOLD / USD' : pair === 'XAG/USD' ? 'SILVER / USD' : pair.replace('/', ' / '); }
+function pairMarket(pair: string) { return pair.startsWith('BTC/') ? 'CRYPTO · Bitcoin market' : pair.startsWith('XAU/') ? 'METAL · Gold spot' : pair.startsWith('XAG/') ? 'METAL · Silver spot' : 'FOREX · Currency market'; }
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -507,7 +507,7 @@ export default function App() {
           <View style={s.sheetGrip}/><View style={s.sheetHeader}><View><Label>MARKETS</Label><Text style={s.sheetTitle}>Select trading pair</Text><Text style={s.sheetCopy}>Choose the market for your chart analysis.</Text></View><Pressable onPress={()=>setPairPickerOpen(false)} style={s.closeButton} accessibilityLabel="Close pair list"><Text style={s.closeText}>×</Text></Pressable></View>
           <ScrollView style={s.pairPickerList} showsVerticalScrollIndicator={false}>
             {PAIRS.map(item=><Pressable key={item} accessibilityRole="radio" accessibilityState={{selected:pair===item}} onPress={()=>{setPair(item);setCandles([]);setAnalysis(null);setPairPickerOpen(false);}} style={[s.pairOption,pair===item&&s.pairOptionSelected]}>
-              <View style={s.pairOptionIcon}><Text style={s.pairOptionIconText}>{initials(item)}</Text></View><View style={s.pairOptionCopy}><Text style={s.pairOptionName}>{pairTitle(item)}</Text><Text style={s.pairOptionMarket}>{pairMarket(item)}</Text></View><Text style={s.pairOptionType}>{item.startsWith('BTC/')?'CRYPTO':item.startsWith('XAU/')?'METAL':'FOREX'}</Text>{pair===item&&<Text style={s.pairOptionCheck}>✓</Text>}
+              <View style={s.pairOptionIcon}><Text style={s.pairOptionIconText}>{initials(item)}</Text></View><View style={s.pairOptionCopy}><Text style={s.pairOptionName}>{pairTitle(item)}</Text><Text style={s.pairOptionMarket}>{pairMarket(item)}</Text></View><Text style={s.pairOptionType}>{item.startsWith('BTC/')?'CRYPTO':item.startsWith('XA')?'METAL':'FOREX'}</Text>{pair===item&&<Text style={s.pairOptionCheck}>✓</Text>}
             </Pressable>)}
           </ScrollView>
         </View></View>

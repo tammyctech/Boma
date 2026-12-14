@@ -170,7 +170,17 @@ const pairDetails = {
   'EUR/USD': { icon: '€', market: 'Forex · Major' },
   'GBP/USD': { icon: '£', market: 'Forex · Major' },
   'USD/JPY': { icon: '¥', market: 'Forex · Major' },
+  'AUD/USD': { icon: 'A$', market: 'Forex · Major' },
+  'NZD/USD': { icon: 'NZ$', market: 'Forex · Major' },
+  'USD/CAD': { icon: 'C$', market: 'Forex · Major' },
+  'USD/CHF': { icon: 'Fr', market: 'Forex · Major' },
+  'EUR/GBP': { icon: '€', market: 'Forex · Cross' },
+  'EUR/JPY': { icon: '€', market: 'Forex · Cross' },
+  'GBP/JPY': { icon: '£', market: 'Forex · Cross' },
+  'EUR/AUD': { icon: '€', market: 'Forex · Cross' },
+  'AUD/JPY': { icon: 'A$', market: 'Forex · Cross' },
   'XAU/USD': { icon: 'Au', market: 'Metal · Gold spot' },
+  'XAG/USD': { icon: 'Ag', market: 'Metal · Silver spot' },
   'BTC/USD': { icon: '₿', market: 'Crypto · Bitcoin' },
   'BTC/USDT': { icon: '₿', market: 'Crypto · Bitcoin spot' },
 };
@@ -178,7 +188,7 @@ const pairDetails = {
 function updatePairPicker() {
   const pair = pairSelect.value;
   const detail = pairDetails[pair];
-  document.querySelector('#pair-picker-current').textContent = pair === 'XAU/USD' ? 'GOLD / USD' : pair.replace('/', ' / ');
+  document.querySelector('#pair-picker-current').textContent = pair === 'XAU/USD' ? 'GOLD / USD' : pair === 'XAG/USD' ? 'SILVER / USD' : pair.replace('/', ' / ');
   document.querySelector('#pair-picker-icon').textContent = detail?.icon || '◈';
   document.querySelector('#pair-picker-market').textContent = detail?.market || 'Market';
   document.querySelectorAll('[data-pair-value]').forEach(option => {
@@ -389,7 +399,7 @@ function drawLiveChart() {
   const pixelRatio = window.devicePixelRatio || 1;
   const width = bounds.width;
   const height = 272;
-  const priceDigits = pairSelect.value === 'EUR/USD' || pairSelect.value === 'GBP/USD' ? 5 : pairSelect.value === 'USD/JPY' ? 3 : 2;
+  const priceDigits = pairSelect.value.endsWith('/JPY') ? 3 : pairSelect.value in pairDetails && pairDetails[pairSelect.value].market.startsWith('Forex') ? 5 : 2;
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
   canvas.style.height = `${height}px`;
@@ -635,7 +645,7 @@ function renderAnalysis(data) {
     const stop = Number(String(data.stop_loss).replaceAll(',', ''));
     const stopGap = Math.abs((entryLow + entryHigh) / 2 - stop);
     if (Number.isFinite(stopGap) && stopGap > 0) {
-      const pipSize = data.instrument_selected === 'USD/JPY' ? 0.01 : ['EUR/USD', 'GBP/USD'].includes(data.instrument_selected) ? 0.0001 : 0.01;
+      const pipSize = data.instrument_selected.endsWith('/JPY') ? 0.01 : data.instrument_selected in pairDetails && pairDetails[data.instrument_selected].market.startsWith('Forex') ? 0.0001 : 0.01;
       document.querySelector('#stop-distance').value = (data.instrument_selected === 'BTC/USDT' ? stopGap : stopGap / pipSize).toFixed(data.instrument_selected === 'BTC/USDT' ? 2 : 1);
       updateSizing();
     }

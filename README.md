@@ -1,6 +1,6 @@
 # Boma
 
-Boma's web and mobile apps provide live chart analysis for EUR/USD, GBP/USD, USD/JPY, XAU/USD, BTC/USD, and BTC/USDT. The apps use rule-based trend and price-action checks; chart-image upload has been removed from their interfaces. BTC/USDT uses Binance Spot. Forex, gold, and BTC/USD use BiQuote's indicative MT5 feed, which can differ from the user's broker.
+Boma's web and mobile apps provide live chart analysis for 12 forex pairs (EUR/USD, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CAD, USD/CHF, EUR/GBP, EUR/JPY, GBP/JPY, EUR/AUD, and AUD/JPY), gold (XAU/USD), silver (XAG/USD), and Bitcoin (BTC/USD and BTC/USDT). The apps use rule-based trend and price-action checks; chart-image upload has been removed from their interfaces. BTC/USDT uses Binance Spot. Forex, metals, and BTC/USD use BiQuote's indicative MT5 feed, which can differ from the user's broker.
 
 ## Run locally
 
@@ -28,7 +28,7 @@ The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for 
 
 ## Features
 
-- Live candlesticks for supported pairs: BTC/USDT uses Binance Spot; EUR/USD, GBP/USD, USD/JPY, XAU/USD, and BTC/USD use BiQuote's indicative feed. Boma blocks feeds when the market is closed or the quote is stale.
+- Live candlesticks for supported pairs: BTC/USDT uses Binance Spot; forex pairs, XAU/USD, XAG/USD, and BTC/USD use BiQuote's indicative feed. Boma blocks feeds when the market is closed or the quote is stale.
 - Live analysis checks EMA trend, RSI, swing structure, and minimum risk-to-reward on 1m, 5m, 15m, 30m, 1H, 4H, and 1D candles.
 - Pair, timeframe, and trade horizon selection (scalping, day, swing, or position).
 - Position sizing from balance, risk, stop distance, currency, and user-supplied pip value per standard lot; risk is capped at 1% per trade.

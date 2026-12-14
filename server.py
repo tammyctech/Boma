@@ -55,7 +55,13 @@ MAX_UPLOAD = 4 * 1024 * 1024
 MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 SUPPORTED_TIMEFRAMES = ("10s", "1m", "5m", "15m", "30m", "1H", "4H", "1D")
 LIVE_INTERVALS = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "1h", "4H": "4h", "1D": "1d"}
-LIVE_SYMBOLS = {"EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "USD/JPY": "USDJPY", "XAU/USD": "XAUUSD", "BTC/USD": "BTCUSD", "BTC/USDT": "BTCUSDT"}
+FOREX_SYMBOLS = {
+    "EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "USD/JPY": "USDJPY",
+    "AUD/USD": "AUDUSD", "NZD/USD": "NZDUSD", "USD/CAD": "USDCAD",
+    "USD/CHF": "USDCHF", "EUR/GBP": "EURGBP", "EUR/JPY": "EURJPY",
+    "GBP/JPY": "GBPJPY", "EUR/AUD": "EURAUD", "AUD/JPY": "AUDJPY",
+}
+LIVE_SYMBOLS = {**FOREX_SYMBOLS, "XAU/USD": "XAUUSD", "XAG/USD": "XAGUSD", "BTC/USD": "BTCUSD", "BTC/USDT": "BTCUSDT"}
 
 
 def redis_command(*parts):
@@ -129,8 +135,8 @@ def normalize_instrument(value: str) -> str | None:
     text = str(value or "").upper()
     compact = re.sub(r"[^A-Z0-9]", "", text)
     aliases = {
-        "EURUSD": "EUR/USD", "GBPUSD": "GBP/USD", "USDJPY": "USD/JPY",
-        "XAUUSD": "XAU/USD", "GOLDUSD": "XAU/USD", "BTCUSD": "BTC/USD",
+        **{symbol.replace("/", ""): symbol for symbol in FOREX_SYMBOLS},
+        "XAUUSD": "XAU/USD", "GOLDUSD": "XAU/USD", "XAGUSD": "XAG/USD", "SILVERUSD": "XAG/USD", "BTCUSD": "BTC/USD",
         "BITCOINUSD": "BTC/USD", "BTCUSDT": "BTC/USDT", "BITCOINUSDT": "BTC/USDT",
     }
     if compact in aliases:
@@ -141,7 +147,7 @@ def normalize_instrument(value: str) -> str | None:
         return "BTC/USDT"
     if ("BITCOIN" in text or "BTC" in text) and ("USD" in text or "DOLLAR" in text):
         return "BTC/USD"
-    for symbol in ("EUR/USD", "GBP/USD", "USD/JPY"):
+    for symbol in FOREX_SYMBOLS:
         if symbol.replace("/", "") in compact:
             return symbol
     return None
@@ -315,7 +321,7 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     overextended = atr > 0 and abs(close - ema_fast) > 2 * atr
     timeframe_supported = timeframe in supported_timeframes
 
-    digits = 3 if instrument == "USD/JPY" else 5 if instrument in ("EUR/USD", "GBP/USD") else 2
+    digits = 3 if instrument.endswith("/JPY") else 5 if instrument in FOREX_SYMBOLS else 2
     def fmt(value: float) -> str:
         return f"{value:,.{digits}f}"
 
@@ -1202,7 +1208,7 @@ class BomaHandler(BaseHTTPRequestHandler):
                 "stop_distance": self.number(fields.get("stop_distance"), "stop distance", 0.1, 1_000_000),
                 "pip_value": self.number(fields.get("pip_value"), "pip value", 0.01, 1_000_000),
             }
-            instrument = self.choice(fields.get("instrument", "EUR/USD"), ("EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD", "BTC/USD", "BTC/USDT"), "instrument")
+            instrument = self.choice(fields.get("instrument", "EUR/USD"), tuple(LIVE_SYMBOLS), "instrument")
             trading_style = self.choice(fields.get("trading_style", "Day trading"), ("Scalping", "Day trading", "Swing trading", "Position trading"), "trade horizon")
             analysis_method = self.choice(fields.get("analysis_method", "Price action"), ("Price action", "Support and resistance", "Trend following", "Breakout trading", "Smart Money Concepts (SMC)", "Indicator-based"), "analysis method")
             result = analyze_chart(images, instrument, timeframes, trading_style, analysis_method, account)
