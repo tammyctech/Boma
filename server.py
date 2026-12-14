@@ -311,8 +311,25 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
         close < ema_fast, ema_fast < ema_slow, fast_falling, momentum_down,
         22 <= rsi <= 50, lower_high and lower_low,
     )
-    bullish_alignment = all(bullish_checks)
-    bearish_alignment = all(bearish_checks)
+    if trading_style == "Scalping":
+        # Keep the faster horizon strict because short-term noise produces
+        # frequent false direction changes.
+        bullish_alignment = all(bullish_checks)
+        bearish_alignment = all(bearish_checks)
+    else:
+        # Longer horizons can be valid before a complete new swing sequence
+        # forms. Require aligned price/EMA trend plus either momentum or swing
+        # confirmation, while rejecting RSI extremes.
+        bullish_alignment = (
+            close > ema_fast and ema_fast > ema_slow and fast_rising
+            and (momentum_up or (higher_high and higher_low))
+            and 45 <= rsi <= 78
+        )
+        bearish_alignment = (
+            close < ema_fast and ema_fast < ema_slow and fast_falling
+            and (momentum_down or (lower_high and lower_low))
+            and 22 <= rsi <= 55
+        )
     bullish_alignment_count = sum(bullish_checks)
     bearish_alignment_count = sum(bearish_checks)
     direction = "bullish" if bullish_alignment else "bearish" if bearish_alignment else "neutral"
@@ -407,7 +424,7 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
         "risk_level": "High" if atr / close > 0.04 else "Medium" if atr / close > 0.015 else "Low",
         "market_structure": f"{trend}; {structure}",
         "confidence_basis": (
-            f"All six rule checks align for the {direction} read; this describes chart clarity, not a statistically validated probability."
+            f"{alignment_count} of six checks align for the {direction} read; longer-horizon reads require aligned price and EMA trend, momentum or swing confirmation, and non-extreme RSI. This describes chart clarity, not a statistically validated probability."
             if direction != "neutral" else
             f"Only {alignment_count} of six checks align in the strongest direction; mixed or missing confirmation lowers chart clarity. This is not a win probability."
         ),
