@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from datetime import datetime
+from datetime import datetime, timezone
 import hmac
 import json
 import math
@@ -56,12 +56,12 @@ if OPENROUTER_MODEL == "openrouter/free":
 MAX_UPLOAD = 4 * 1024 * 1024
 MIME_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 SUPPORTED_TIMEFRAMES = ("10s", "1m", "5m", "15m", "30m", "1H", "4H", "1D")
-LIVE_INTERVALS = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "1h", "4H": "4h", "1D": "1d"}
+LIVE_INTERVALS = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "1h", "4H": "4h", "1D": "1d", "1W": "1w"}
 CONTEXT_TIMEFRAMES = {
     "Scalping": {"1m": ("5m", "15m"), "5m": ("15m", "1H")},
     "Day trading": {"5m": ("15m", "1H"), "15m": ("1H", "4H"), "30m": ("1H", "4H"), "1H": ("4H", "1D")},
-    "Swing trading": {"15m": ("1H", "4H"), "30m": ("1H", "4H"), "1H": ("4H", "1D"), "4H": ("1D",)},
-    "Position trading": {"4H": ("1D",), "1D": ()},
+    "Swing trading": {"15m": ("1H", "4H"), "30m": ("1H", "4H"), "1H": ("4H", "1D"), "4H": ("1D", "1W")},
+    "Position trading": {"4H": ("1D", "1W"), "1D": ("1W",)},
 }
 FOREX_SYMBOLS = {
     "EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "USD/JPY": "USDJPY",
@@ -190,7 +190,7 @@ def numeric_price(value: str) -> float | None:
 def fetch_live_candles(instrument: str, timeframe: str, limit: int = 120) -> tuple[list[dict], str]:
     interval = LIVE_INTERVALS.get(timeframe)
     if not interval:
-        raise ValueError("Choose a live timeframe from 1m, 5m, 15m, 30m, 1H, 4H, or 1D.")
+        raise ValueError("Choose a supported live timeframe.")
     symbol = LIVE_SYMBOLS.get(instrument)
     if not symbol:
         raise ValueError("Choose a supported live trading pair.")
@@ -219,7 +219,11 @@ def fetch_live_candles(instrument: str, timeframe: str, limit: int = 120) -> tup
             quote_age = 999999
         if quote.get("stale") or quote.get("marketState") != "open" or quote_age > 300:
             raise RuntimeError("This pair has no fresh, open-market quote. Switch to screenshot mode or try again during market hours.")
-        query = urlencode({"interval": interval, "limit": min(max(limit, 60), 250)})
+        # BiQuote publishes daily bars but not weekly bars. Build context-only
+        # weekly candles from its daily history; BTC/USDT uses native Binance 1w.
+        request_interval = "1d" if timeframe == "1W" else interval
+        request_limit = 500 if timeframe == "1W" else min(max(limit, 60), 250)
+        query = urlencode({"interval": request_interval, "limit": request_limit})
         url, source = f"https://biquote.io/api/{symbol}/ohlc?{query}", "BiQuote MT5 feed · indicative"
     request = urllib.request.Request(url, headers={"User-Agent": "BomaChartDesk/1.0"})
     try:
@@ -253,6 +257,24 @@ def fetch_live_candles(instrument: str, timeframe: str, limit: int = 120) -> tup
             continue
     if instrument != "BTC/USDT":
         candles.reverse()
+    if timeframe == "1W" and instrument != "BTC/USDT":
+        weeks = {}
+        for candle in candles:
+            opened = datetime.fromtimestamp(candle["time"], timezone.utc)
+            iso = opened.isocalendar()
+            key = (iso.year, iso.week)
+            week_start = datetime.fromisocalendar(iso.year, iso.week, 1).replace(tzinfo=timezone.utc)
+            if key not in weeks:
+                weeks[key] = {"time": int(week_start.timestamp()), "open": candle["open"], "high": candle["high"], "low": candle["low"], "close": candle["close"], "volume": candle.get("volume", 0), "closed": candle.get("closed", True)}
+            else:
+                weekly = weeks[key]
+                weekly["high"] = max(weekly["high"], candle["high"])
+                weekly["low"] = min(weekly["low"], candle["low"])
+                weekly["close"] = candle["close"]
+                weekly["volume"] += candle.get("volume", 0)
+                weekly["closed"] = weekly["closed"] and candle.get("closed", True)
+        candles = list(weeks.values())
+        source += " · 1W aggregated from 1D"
     if len(candles) < 60:
         raise RuntimeError("The live feed returned too few candles for analysis. Try another timeframe.")
     return candles, source
@@ -690,7 +712,11 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     ]
     result["verification_status"] = "; ".join(checks).capitalize() + "."
     result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "consensus_sources": ["Boma candle feed", *[item.get("provider") for item in agreeing_quotes]], "outlier_sources": [item.get("provider") for item in outlier_sources], "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
-    result["observations"].extend(f"{frame} cross-check: {bias}" for frame, bias in context_biases.items())
+    result["observations"].extend(
+        f"{frame} cross-check: {bias}" + (" · aggregated from 1D candles" if frame == "1W" and "Binance" not in source else "")
+        for frame, bias in context_biases.items()
+    )
+    result["observations"].extend(f"{frame} cross-check unavailable · candles not received" for frame in required_context if frame not in context_biases)
     result["caution"] = f"{result['caution']} {result['verification_status']}"
     if not context_compatible or not quote_match:
         result["tradeable_setup"] = False
