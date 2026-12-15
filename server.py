@@ -260,11 +260,18 @@ def fetch_live_candles(instrument: str, timeframe: str, limit: int = 120) -> tup
     return candles, source
 
 
-def fetch_independent_quote(instrument: str) -> dict:
-    """Cross-check the active candle feed with a separately configured quote provider."""
+def fresh_quote(source: str, price: float, timestamp: float, max_age: int = 300) -> dict:
+    age = time.time() - timestamp
+    if price <= 0 or timestamp <= 0 or age < -60 or age > max_age:
+        return {"provider": source, "status": "unavailable", "reason": "Quote is stale or has no verifiable current timestamp."}
+    return {"provider": source, "status": "received", "price": price, "age_seconds": max(0, round(age))}
+
+
+def fetch_twelvedata_quote(instrument: str) -> dict:
+    """Get the latest timestamped one-minute bar from Twelve Data."""
     api_key = os.environ.get("TWELVEDATA_API_KEY", "").strip()
     if not api_key or api_key == "replace_me":
-        return {"status": "unavailable", "reason": "Twelve Data is not configured."}
+        return {"provider": "Twelve Data", "status": "unconfigured", "reason": "API key not configured."}
     symbol = instrument
     query = urlencode({"symbol": symbol, "interval": "1min", "outputsize": 1, "apikey": api_key})
     request = urllib.request.Request(f"https://api.twelvedata.com/time_series?{query}", headers={"User-Agent": "BomaChartDesk/1.0"})
@@ -272,9 +279,10 @@ def fetch_independent_quote(instrument: str) -> dict:
         with urllib.request.urlopen(request, timeout=8) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-        return {"status": "unavailable", "reason": f"Twelve Data could not verify the quote ({type(error).__name__})."}
+        status = "unsupported" if isinstance(error, urllib.error.HTTPError) and error.code in (400, 403, 404) else "unavailable"
+        return {"provider": "Twelve Data", "status": status, "reason": f"Quote request failed ({getattr(error, 'code', type(error).__name__)})."}
     if not isinstance(payload, dict) or payload.get("status") == "error":
-        return {"status": "unavailable", "reason": "Twelve Data has no quote for this instrument."}
+        return {"provider": "Twelve Data", "status": "unavailable", "reason": str(payload.get("message", "No quote returned."))[:180] if isinstance(payload, dict) else "Invalid response."}
     try:
         latest = payload["values"][0]
         price = float(latest["close"])
@@ -283,14 +291,109 @@ def fetch_independent_quote(instrument: str) -> dict:
             try:
                 observed_at = observed_at.replace(tzinfo=ZoneInfo(payload.get("meta", {}).get("timezone", "UTC")))
             except ZoneInfoNotFoundError:
-                return {"status": "unavailable", "reason": "Twelve Data returned an unknown candle timezone."}
+                return {"provider": "Twelve Data", "status": "unavailable", "reason": "Unknown candle timezone."}
         timestamp = int(observed_at.timestamp())
     except (IndexError, KeyError, TypeError, ValueError):
-        return {"status": "unavailable", "reason": "Twelve Data returned a quote without a valid price or timestamp."}
-    age = time.time() - timestamp
-    if price <= 0 or timestamp <= 0 or age < -60 or age > 300:
-        return {"status": "unavailable", "reason": "Twelve Data's quote is stale or has no verifiable current timestamp."}
-    return {"status": "received", "price": price, "age_seconds": max(0, round(age))}
+        return {"provider": "Twelve Data", "status": "unavailable", "reason": "No valid price and timestamp."}
+    return fresh_quote("Twelve Data", price, timestamp)
+
+
+def fetch_tradermade_quote(instrument: str) -> dict:
+    api_key = os.environ.get("TRADERMADE_API_KEY", "").strip()
+    if not api_key or api_key == "replace_me":
+        return {"provider": "TraderMade", "status": "unconfigured", "reason": "API key not configured."}
+    symbol = LIVE_SYMBOLS.get(instrument, "")
+    query = urlencode({"currency": symbol, "api_key": api_key, "per_quote_ts": "true"})
+    request = urllib.request.Request(f"https://marketdata.tradermade.com/api/v1/live?{query}", headers={"User-Agent": "BomaChartDesk/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if not isinstance(payload, dict) or payload.get("error") or payload.get("errors"):
+            return {"provider": "TraderMade", "status": "unsupported", "reason": "Instrument is not available on this plan."}
+        quote = (payload.get("quotes") or [])[0]
+        price_value = quote.get("mid")
+        if price_value is None:
+            price_value = (float(quote["bid"]) + float(quote["ask"])) / 2
+        price = float(price_value)
+        timestamp = float(quote.get("timestamp", payload.get("timestamp", 0)))
+        if timestamp > 10_000_000_000:
+            timestamp /= 1000
+    except urllib.error.HTTPError as error:
+        return {"provider": "TraderMade", "status": "unsupported" if error.code in (400, 403, 404) else "unavailable", "reason": f"Quote request failed ({error.code})."}
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, IndexError, KeyError, TypeError, ValueError) as error:
+        return {"provider": "TraderMade", "status": "unavailable", "reason": f"No usable quote ({type(error).__name__})."}
+    return fresh_quote("TraderMade", price, timestamp)
+
+
+def fetch_alphavantage_quote(instrument: str) -> dict:
+    api_key = os.environ.get("ALPHAVANTAGE_API_KEY", "").strip()
+    if not api_key or api_key == "replace_me":
+        return {"provider": "Alpha Vantage", "status": "unconfigured", "reason": "API key not configured."}
+    if instrument in ("XAU/USD", "XAG/USD"):
+        query = {"function": "GOLD_SILVER_SPOT", "symbol": "XAU" if instrument == "XAU/USD" else "XAG", "apikey": api_key}
+    else:
+        base, quote = instrument.split("/")
+        query = {"function": "CURRENCY_EXCHANGE_RATE", "from_currency": base, "to_currency": quote, "apikey": api_key}
+    request = urllib.request.Request(f"https://www.alphavantage.co/query?{urlencode(query)}", headers={"User-Agent": "BomaChartDesk/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+        return {"provider": "Alpha Vantage", "status": "unavailable", "reason": f"Quote request failed ({getattr(error, 'code', type(error).__name__)})."}
+    if not isinstance(payload, dict) or any(key in payload for key in ("Error Message", "Note", "Information")):
+        return {"provider": "Alpha Vantage", "status": "unavailable", "reason": "Provider returned an error or rate-limit message."}
+    try:
+        if instrument in ("XAU/USD", "XAG/USD"):
+            price_value = next(payload[key] for key in ("price", "Price", "value", "2. price") if key in payload)
+            timestamp_value = next(payload[key] for key in ("timestamp", "last_refreshed", "last_updated", "Last Refreshed", "date") if key in payload)
+            timestamp = datetime.fromisoformat(str(timestamp_value).replace("Z", "+00:00")).replace(tzinfo=None).replace(tzinfo=ZoneInfo("UTC")).timestamp()
+        else:
+            rate = payload["Realtime Currency Exchange Rate"]
+            price_value = rate["5. Exchange Rate"]
+            refreshed = datetime.strptime(rate["6. Last Refreshed"], "%Y-%m-%d %H:%M:%S")
+            timestamp = refreshed.replace(tzinfo=ZoneInfo(rate.get("7. Time Zone", "UTC"))).timestamp()
+        price = float(price_value)
+    except (KeyError, StopIteration, TypeError, ValueError, ZoneInfoNotFoundError):
+        return {"provider": "Alpha Vantage", "status": "unavailable", "reason": "No verifiable quote timestamp was returned."}
+    return fresh_quote("Alpha Vantage", price, timestamp)
+
+
+def fetch_coinbase_quote(instrument: str) -> dict:
+    product = {"BTC/USD": "BTC-USD", "BTC/USDT": "BTC-USDT"}.get(instrument)
+    if not product:
+        return {"provider": "Coinbase Exchange", "status": "unsupported", "reason": "No same-quote Coinbase spot market for this instrument."}
+    request = urllib.request.Request(f"https://api.exchange.coinbase.com/products/{product}/ticker", headers={"User-Agent": "BomaChartDesk/1.0", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        price = float(payload["price"])
+        timestamp = datetime.fromisoformat(payload["time"].replace("Z", "+00:00")).timestamp()
+    except urllib.error.HTTPError as error:
+        return {"provider": "Coinbase Exchange", "status": "unsupported" if error.code in (400, 404) else "unavailable", "reason": f"Spot market request failed ({error.code})."}
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+        return {"provider": "Coinbase Exchange", "status": "unavailable", "reason": f"No usable quote ({type(error).__name__})."}
+    return fresh_quote("Coinbase Exchange", price, timestamp)
+
+
+def fetch_independent_quotes(instrument: str) -> dict:
+    """Fetch every configured quote provider for this pair in parallel."""
+    fetchers = {
+        "Twelve Data": fetch_twelvedata_quote,
+        "TraderMade": fetch_tradermade_quote,
+        "Alpha Vantage": fetch_alphavantage_quote,
+    }
+    if instrument.startswith("BTC/"):
+        fetchers["Coinbase Exchange"] = fetch_coinbase_quote
+    results = {}
+    with ThreadPoolExecutor(max_workers=len(fetchers)) as executor:
+        futures = {executor.submit(fetcher, instrument): provider for provider, fetcher in fetchers.items()}
+        for future in as_completed(futures):
+            provider = futures[future]
+            try:
+                results[provider] = future.result()
+            except Exception as error:
+                results[provider] = {"provider": provider, "status": "unavailable", "reason": f"Quote check failed ({type(error).__name__})."}
+    return {"sources": results}
 
 
 def fetch_relevant_news(instrument: str) -> dict:
@@ -569,33 +672,39 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     result["timeframes"] = [timeframe, *required_context]
     result["timeframe_alignment"] = "aligned" if aligned else "conflicting" if conflicting else "mixed" if required_context else "single timeframe"
     result["timeframes_seen"] = [timeframe, *[frame for frame in required_context if frame in context]]
-    quote_match = False
+    quote_sources = independent_quote.get("sources", {})
+    expected_sources = 4 if instrument.startswith("BTC/") else 3
+    received_quotes = [item for item in quote_sources.values() if item.get("status") == "received"]
     quote_difference = None
-    if independent_quote.get("status") == "received":
+    quote_match = len(quote_sources) == expected_sources and len(received_quotes) == expected_sources
+    if quote_match:
         try:
-            primary_price = float(result["latest_price"])
-            independent_price = float(independent_quote["price"])
-            quote_difference = abs(primary_price - independent_price) / primary_price if primary_price else None
-            tolerance = 0.0075 if instrument.startswith("BTC/") else 0.005 if instrument in ("XAU/USD", "XAG/USD") else 0.0025
+            prices = [float(result["latest_price"]), *[float(item["price"]) for item in received_quotes]]
+            ordered_prices = sorted(prices)
+            median = ordered_prices[len(ordered_prices) // 2] if len(ordered_prices) % 2 else (ordered_prices[len(ordered_prices) // 2 - 1] + ordered_prices[len(ordered_prices) // 2]) / 2
+            quote_difference = (max(prices) - min(prices)) / median if median else None
+            tolerance = 0.005 if instrument.startswith("BTC/") else 0.003 if instrument in ("XAU/USD", "XAG/USD") else 0.0015
             quote_match = quote_difference is not None and quote_difference <= tolerance
         except (TypeError, ValueError):
             quote_match = False
     news_clear = news_check.get("status") == "checked" and news_check.get("recent_articles") == 0
-    result["observations"].append(
-        f"Independent quote: {independent_quote.get('price'):.8g} · {independent_quote.get('age_seconds')}s old · {'within tolerance' if quote_match else 'does not agree'}"
-        if independent_quote.get("status") == "received" else f"Independent quote: unavailable · {independent_quote.get('reason', 'not verified')}"
+    result["observations"].extend(
+        f"{provider}: {item.get('price'):.8g} · {item.get('age_seconds')}s old" if item.get("status") == "received"
+        else f"{provider}: {item.get('status', 'unavailable')} · {item.get('reason', 'not verified')}"
+        for provider, item in quote_sources.items()
     )
     result["observations"].append(
         f"Market news: {news_check.get('recent_articles')} matching articles in the last hour"
         if news_check.get("status") == "checked" else f"Market news: unavailable · {news_check.get('reason', 'not verified')}"
     )
+    quote_detail = f"quote spread {quote_difference * 100:.3f}%" if quote_difference is not None else "one or more required quotes missing or stale"
     checks = [
         "higher-timeframe trend aligned" if aligned else "higher-timeframe alignment incomplete or mixed",
-        "independent quote agrees" if quote_match else "independent quote missing or outside tolerance",
+        f"all {expected_sources} independent quotes agree" if quote_match else f"independent quote consensus failed ({len(received_quotes)}/{expected_sources} fresh quotes; {quote_detail})",
         "no recent matching news returned" if news_clear else "recent matching news found or news check unavailable",
     ]
     result["verification_status"] = "; ".join(checks).capitalize() + "."
-    result["independent_quote"] = {"status": "matched" if quote_match else independent_quote.get("status", "unavailable"), "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "age_seconds": independent_quote.get("age_seconds")}
+    result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()]}
     result["news_check"] = {"status": "clear" if news_clear else news_check.get("status", "unavailable"), "recent_articles": news_check.get("recent_articles", 0)}
     result["observations"].extend(f"{frame} cross-check: {bias}" for frame, bias in context_biases.items())
     result["caution"] = f"{result['caution']} {result['verification_status']}"
@@ -612,10 +721,10 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
 def analyze_live_with_context(candles: list[dict], instrument: str, timeframe: str, trading_style: str, account: dict, source: str) -> dict:
     context_frames = CONTEXT_TIMEFRAMES.get(trading_style, {}).get(timeframe, ())
     context: dict[str, list[dict]] = {}
-    independent_quote: dict = {"status": "unavailable", "reason": "not checked"}
+    independent_quote: dict = {"sources": {}}
     news_check: dict = {"status": "unavailable", "reason": "not checked"}
     with ThreadPoolExecutor(max_workers=max(2, len(context_frames))) as executor:
-        futures = {executor.submit(fetch_independent_quote, instrument): "independent_quote", executor.submit(fetch_relevant_news, instrument): "news_check"}
+        futures = {executor.submit(fetch_independent_quotes, instrument): "independent_quote", executor.submit(fetch_relevant_news, instrument): "news_check"}
         futures.update({executor.submit(fetch_live_candles, instrument, frame): frame for frame in context_frames})
         for future in as_completed(futures):
             frame = futures[future]
@@ -1268,7 +1377,17 @@ class BomaHandler(BaseHTTPRequestHandler):
         if path == "/api/health":
             config = ai_provider_config()
             configured = bool(config["key"]) and config["key"] != "replace_me" and bool(config["url"])
-            self.send_json(200, {"ok": True, "configured": configured, "provider": config["provider"], "model": config["model"]})
+            def env_key_set(name: str) -> bool:
+                value = os.environ.get(name, "").strip()
+                return bool(value) and value != "replace_me"
+            quote_sources = {
+                "twelve_data": env_key_set("TWELVEDATA_API_KEY"),
+                "trader_made": env_key_set("TRADERMADE_API_KEY"),
+                "alpha_vantage": env_key_set("ALPHAVANTAGE_API_KEY"),
+                "coinbase_exchange": True,
+                "market_news": env_key_set("MARKETAUX_API_TOKEN"),
+            }
+            self.send_json(200, {"ok": True, "configured": configured, "provider": config["provider"], "model": config["model"], "market_verification": quote_sources})
             return
         if path == "/api/market/candles":
             try:
