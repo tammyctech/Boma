@@ -316,7 +316,7 @@ def fetch_naif_quote(instrument: str) -> dict:
     query_symbol = "BTC,USDT" if symbol == "BTC/USDT" else symbol
     request = urllib.request.Request(
         f"https://api.naif.ae/api/v1/rates?{urlencode({'symbols': query_symbol})}",
-        headers={"User-Agent": "BomaChartDesk/1.0", "Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+        headers={"User-Agent": "BomaChartDesk/1.0", "Authorization": f"Bearer {api_key}", "Accept": "application/json", "Origin": "https://boma-mu.vercel.app", "Referer": "https://boma-mu.vercel.app/"},
     )
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
@@ -341,7 +341,12 @@ def fetch_naif_quote(instrument: str) -> dict:
         if stale:
             return {"provider": "Naif", "status": "unavailable", "reason": "Naif marked this rate as stale."}
     except urllib.error.HTTPError as error:
-        return {"provider": "Naif", "status": "unsupported" if error.code in (400, 404) else "unavailable", "reason": f"Quote request failed ({error.code})."}
+        try:
+            detail = json.loads(error.read().decode("utf-8")).get("detail", "")
+        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+            detail = ""
+        reason = f"Quote request failed ({error.code})" + (f": {str(detail)[:160]}" if detail else ".")
+        return {"provider": "Naif", "status": "unsupported" if error.code in (400, 404) else "unavailable", "reason": reason}
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, TypeError, ValueError, ZeroDivisionError) as error:
         return {"provider": "Naif", "status": "unavailable", "reason": f"No usable quote ({type(error).__name__})."}
     result = fresh_quote("Naif", price, timestamp, max_age=180)
