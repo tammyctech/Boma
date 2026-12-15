@@ -20,6 +20,7 @@
 .check-match, .alignment-aligned { border-color: #dbe7d8; background: #f0f5ee; color: var(--green); }
 .check-mismatch, .alignment-conflicting { border-color: #ead8d3; background: var(--red-soft); color: var(--red); font-weight: 600; }
 .check-unclear, .alignment-mixed { border-color: #eee3cd; background: var(--amber-soft); color: var(--amber); }
+.alignment-non-conflicting { border-color: var(--line); background: var(--surface-tint); color: var(--ink-soft); }
 .alignment-single-timeframe { border-color: var(--line); background: var(--surface-tint); color: var(--muted); }
 
 /* Separate, touch-friendly navigation controls preserve the desk layout on phones. */

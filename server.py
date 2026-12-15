@@ -651,8 +651,9 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     all_context_received = len(context_biases) == len(required_context) and bool(required_context)
     aligned = all_context_received and base_direction in ("bullish", "bearish") and all(bias == base_direction for bias in context_biases.values())
     conflicting = any(bias in ("bullish", "bearish") and bias != base_direction for bias in context_biases.values())
+    context_compatible = all_context_received and base_direction in ("bullish", "bearish") and not conflicting
     result["timeframes"] = [timeframe, *required_context]
-    result["timeframe_alignment"] = "aligned" if aligned else "conflicting" if conflicting else "mixed" if required_context else "single timeframe"
+    result["timeframe_alignment"] = "aligned" if aligned else "conflicting" if conflicting else "non-conflicting" if context_compatible else "mixed" if required_context else "single timeframe"
     result["timeframes_seen"] = [timeframe, *[frame for frame in required_context if frame in context]]
     quote_sources = independent_quote.get("sources", {})
     received_quotes = [item for item in quote_sources.values() if item.get("status") == "received"]
@@ -684,14 +685,14 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     )
     quote_detail = f"consensus spread {quote_difference * 100:.3f}%" if quote_difference is not None else "no fresh independent quote agrees with the candle feed"
     checks = [
-        "higher-timeframe trend aligned" if aligned else "higher-timeframe alignment incomplete or mixed",
+        "higher-timeframe trend aligned" if aligned else "higher-timeframe check passed; neutral context allowed" if context_compatible else "higher-timeframe alignment incomplete or mixed",
         f"candle feed and {len(agreeing_quotes)} fresh quote(s) agree ({quote_detail})" if quote_match else f"independent quote consensus failed ({len(received_quotes)} fresh quote(s); {quote_detail})",
     ]
     result["verification_status"] = "; ".join(checks).capitalize() + "."
     result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "consensus_sources": ["Boma candle feed", *[item.get("provider") for item in agreeing_quotes]], "outlier_sources": [item.get("provider") for item in outlier_sources], "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
     result["observations"].extend(f"{frame} cross-check: {bias}" for frame, bias in context_biases.items())
     result["caution"] = f"{result['caution']} {result['verification_status']}"
-    if not aligned or not quote_match:
+    if not context_compatible or not quote_match:
         result["tradeable_setup"] = False
         result["final_instruction"] = "NO TRADE. WAIT FOR BETTER CONFIRMATION."
         result["tradeability_reason"] = "Independent verification did not pass every required check. " + result["verification_status"]
@@ -729,7 +730,7 @@ SCHEMA = {
         "timeframes_seen": {"type": "array", "items": {"type": "string"}, "description": "One concise visible timeframe per image, in image order; use Not readable when no timeframe label is visible."},
         "timeframe_match": {"type": "string", "enum": ["match", "mismatch", "unclear"]},
         "direction": {"type": "string", "enum": ["bullish", "bearish", "neutral"]},
-        "timeframe_alignment": {"type": "string", "enum": ["aligned", "mixed", "conflicting", "single timeframe"]},
+        "timeframe_alignment": {"type": "string", "enum": ["aligned", "non-conflicting", "mixed", "conflicting", "single timeframe"]},
         "current_market_price": {"type": "string", "description": "Only a live quote when live market data was actually provided; for screenshots, identify a visible captured price as historical or say not verified."},
         "support_levels": {"type": "string", "description": "Visible or candle-derived support levels with timeframe; otherwise Not readable."},
         "resistance_levels": {"type": "string", "description": "Visible or candle-derived resistance levels with timeframe; otherwise Not readable."},
