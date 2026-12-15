@@ -705,24 +705,30 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     result["timeframes_seen"] = [timeframe, *[frame for frame in required_context if frame in context]]
     quote_sources = independent_quote.get("sources", {})
     received_quotes = [item for item in quote_sources.values() if item.get("status") == "received"]
+    tolerance = 0.005 if instrument.startswith("BTC/") else 0.003 if instrument in ("XAU/USD", "XAG/USD") else 0.0015
+    candle_price = float(result["latest_price"])
+    agreeing_quotes = []
+    outlier_sources = []
     quote_difference = None
-    naif_received = quote_sources.get("Naif", {}).get("status") == "received"
-    # Naif replaces the work-email-gated requirement. Compare every optional
-    # source that returns a fresh quote, but don't veto on unsupported sources.
-    quote_match = naif_received and bool(received_quotes)
-    if quote_match:
-        try:
-            prices = [float(result["latest_price"]), *[float(item["price"]) for item in received_quotes]]
-            ordered_prices = sorted(prices)
-            median = ordered_prices[len(ordered_prices) // 2] if len(ordered_prices) % 2 else (ordered_prices[len(ordered_prices) // 2 - 1] + ordered_prices[len(ordered_prices) // 2]) / 2
-            quote_difference = (max(prices) - min(prices)) / median if median else None
-            tolerance = 0.005 if instrument.startswith("BTC/") else 0.003 if instrument in ("XAU/USD", "XAG/USD") else 0.0015
-            quote_match = quote_match and quote_difference is not None and quote_difference <= tolerance
-        except (TypeError, ValueError):
-            quote_match = False
+    try:
+        for item in received_quotes:
+            price = float(item["price"])
+            difference = abs(price - candle_price) / candle_price if candle_price else float("inf")
+            (agreeing_quotes if difference <= tolerance else outlier_sources).append(item)
+        # The candle feed is one source. Require at least one fresh, independent
+        # quote to agree with it; other providers can be reported as outliers
+        # without vetoing a two-source consensus.
+        quote_match = len(agreeing_quotes) >= 1
+        if quote_match:
+            consensus_prices = [candle_price, *[float(item["price"]) for item in agreeing_quotes]]
+            quote_difference = (max(consensus_prices) - min(consensus_prices)) / (sum(consensus_prices) / len(consensus_prices))
+    except (TypeError, ValueError, ZeroDivisionError):
+        agreeing_quotes = []
+        outlier_sources = received_quotes[:]
+        quote_match = False
     news_clear = news_check.get("status") == "checked" and news_check.get("recent_articles") == 0
     result["observations"].extend(
-        f"{provider}: {item.get('price'):.8g} · {item.get('age_seconds')}s old" if item.get("status") == "received"
+        f"{provider}: {item.get('price'):.8g} · {item.get('age_seconds')}s old" + (" · outlier vs candle feed" if item in outlier_sources else "") if item.get("status") == "received"
         else f"{provider}: {item.get('status', 'unavailable')} · {item.get('reason', 'not verified')}"
         for provider, item in quote_sources.items()
     )
@@ -730,14 +736,14 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
         f"Market news: {news_check.get('recent_articles')} matching articles in the last hour"
         if news_check.get("status") == "checked" else f"Market news: unavailable · {news_check.get('reason', 'not verified')}"
     )
-    quote_detail = f"quote spread {quote_difference * 100:.3f}%" if quote_difference is not None else "one or more required quotes missing or stale"
+    quote_detail = f"consensus spread {quote_difference * 100:.3f}%" if quote_difference is not None else "no fresh independent quote agrees with the candle feed"
     checks = [
         "higher-timeframe trend aligned" if aligned else "higher-timeframe alignment incomplete or mixed",
-        f"Naif and {len(received_quotes)} fresh independent quote(s) agree" if quote_match else f"independent quote consensus failed (Naif {'received' if naif_received else 'missing'}; {len(received_quotes)} fresh quote(s); {quote_detail})",
+        f"candle feed and {len(agreeing_quotes)} fresh quote(s) agree ({quote_detail})" if quote_match else f"independent quote consensus failed ({len(received_quotes)} fresh quote(s); {quote_detail})",
         "no recent matching news returned" if news_clear else "recent matching news found or news check unavailable",
     ]
     result["verification_status"] = "; ".join(checks).capitalize() + "."
-    result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
+    result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "consensus_sources": ["Boma candle feed", *[item.get("provider") for item in agreeing_quotes]], "outlier_sources": [item.get("provider") for item in outlier_sources], "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
     result["news_check"] = {"status": "clear" if news_clear else news_check.get("status", "unavailable"), "recent_articles": news_check.get("recent_articles", 0)}
     result["observations"].extend(f"{frame} cross-check: {bias}" for frame, bias in context_biases.items())
     result["caution"] = f"{result['caution']} {result['verification_status']}"
