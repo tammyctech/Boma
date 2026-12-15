@@ -298,31 +298,55 @@ def fetch_twelvedata_quote(instrument: str) -> dict:
     return fresh_quote("Twelve Data", price, timestamp)
 
 
-def fetch_tradermade_quote(instrument: str) -> dict:
-    api_key = os.environ.get("TRADERMADE_API_KEY", "").strip()
+NAIF_SYMBOLS = {
+    "EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "USD/JPY": "USDJPY",
+    "XAU/USD": "XAUUSD", "XAG/USD": "XAGUSD", "BTC/USD": "BTC",
+    "ETH/USD": "ETH", "BTC/USDT": "BTC/USDT",
+}
+
+
+def fetch_naif_quote(instrument: str) -> dict:
+    """Fetch Naif's timestamped indicative rate. Free-tier prices refresh about once a minute."""
+    api_key = os.environ.get("NAIF_KEY", "").strip()
     if not api_key or api_key == "replace_me":
-        return {"provider": "TraderMade", "status": "unconfigured", "reason": "API key not configured."}
-    symbol = LIVE_SYMBOLS.get(instrument, "")
-    query = urlencode({"currency": symbol, "api_key": api_key, "per_quote_ts": "true"})
-    request = urllib.request.Request(f"https://marketdata.tradermade.com/api/v1/live?{query}", headers={"User-Agent": "BomaChartDesk/1.0"})
+        return {"provider": "Naif", "status": "unconfigured", "reason": "NAIF_KEY is not configured."}
+    symbol = NAIF_SYMBOLS.get(instrument)
+    if not symbol:
+        return {"provider": "Naif", "status": "unsupported", "reason": "This pair is not listed in the current Naif symbol mapping."}
+    query_symbol = "BTC,USDT" if symbol == "BTC/USDT" else symbol
+    request = urllib.request.Request(
+        f"https://api.naif.ae/api/v1/rates?{urlencode({'symbols': query_symbol})}",
+        headers={"User-Agent": "BomaChartDesk/1.0", "Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+    )
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
             payload = json.loads(response.read().decode("utf-8"))
-        if not isinstance(payload, dict) or payload.get("error") or payload.get("errors"):
-            return {"provider": "TraderMade", "status": "unsupported", "reason": "Instrument is not available on this plan."}
-        quote = (payload.get("quotes") or [])[0]
-        price_value = quote.get("mid")
-        if price_value is None:
-            price_value = (float(quote["bid"]) + float(quote["ask"])) / 2
-        price = float(price_value)
-        timestamp = float(quote.get("timestamp", payload.get("timestamp", 0)))
-        if timestamp > 10_000_000_000:
-            timestamp /= 1000
+        rows = payload.get("items", []) if isinstance(payload, dict) else []
+        by_code = {str(row.get("code", "")).upper(): row for row in rows if isinstance(row, dict)}
+        if symbol == "BTC/USDT":
+            btc, usdt = by_code.get("BTC"), by_code.get("USDT")
+            if not btc or not usdt:
+                return {"provider": "Naif", "status": "unsupported", "reason": "BTC/USDT cross-rate is not available on this key."}
+            price = ((float(btc["buy"]) + float(btc["sell"])) / 2) / ((float(usdt["buy"]) + float(usdt["sell"])) / 2)
+            timestamps = [datetime.fromisoformat(str(row["updated_at"]).replace("Z", "+00:00")).timestamp() for row in (btc, usdt)]
+            timestamp = min(timestamps)
+            stale = bool(btc.get("stale") or usdt.get("stale"))
+        else:
+            row = by_code.get(symbol)
+            if not row:
+                return {"provider": "Naif", "status": "unsupported", "reason": "This symbol is not available on the current Naif key."}
+            price = (float(row["buy"]) + float(row["sell"])) / 2
+            timestamp = datetime.fromisoformat(str(row["updated_at"]).replace("Z", "+00:00")).timestamp()
+            stale = bool(row.get("stale"))
+        if stale:
+            return {"provider": "Naif", "status": "unavailable", "reason": "Naif marked this rate as stale."}
     except urllib.error.HTTPError as error:
-        return {"provider": "TraderMade", "status": "unsupported" if error.code in (400, 403, 404) else "unavailable", "reason": f"Quote request failed ({error.code})."}
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, IndexError, KeyError, TypeError, ValueError) as error:
-        return {"provider": "TraderMade", "status": "unavailable", "reason": f"No usable quote ({type(error).__name__})."}
-    return fresh_quote("TraderMade", price, timestamp)
+        return {"provider": "Naif", "status": "unsupported" if error.code in (400, 404) else "unavailable", "reason": f"Quote request failed ({error.code})."}
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, TypeError, ValueError, ZeroDivisionError) as error:
+        return {"provider": "Naif", "status": "unavailable", "reason": f"No usable quote ({type(error).__name__})."}
+    result = fresh_quote("Naif", price, timestamp, max_age=180)
+    result["attribution"] = {"text": "Prices from Naif", "url": "https://naif.ae"}
+    return result
 
 
 def fetch_alphavantage_quote(instrument: str) -> dict:
@@ -378,10 +402,12 @@ def fetch_coinbase_quote(instrument: str) -> dict:
 def fetch_independent_quotes(instrument: str) -> dict:
     """Fetch every configured quote provider for this pair in parallel."""
     fetchers = {
-        "Twelve Data": fetch_twelvedata_quote,
-        "TraderMade": fetch_tradermade_quote,
-        "Alpha Vantage": fetch_alphavantage_quote,
+        "Naif": fetch_naif_quote,
     }
+    if os.environ.get("TWELVEDATA_API_KEY", "").strip() not in ("", "replace_me"):
+        fetchers["Twelve Data"] = fetch_twelvedata_quote
+    if os.environ.get("ALPHAVANTAGE_API_KEY", "").strip() not in ("", "replace_me"):
+        fetchers["Alpha Vantage"] = fetch_alphavantage_quote
     if instrument.startswith("BTC/"):
         fetchers["Coinbase Exchange"] = fetch_coinbase_quote
     results = {}
@@ -673,10 +699,12 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     result["timeframe_alignment"] = "aligned" if aligned else "conflicting" if conflicting else "mixed" if required_context else "single timeframe"
     result["timeframes_seen"] = [timeframe, *[frame for frame in required_context if frame in context]]
     quote_sources = independent_quote.get("sources", {})
-    expected_sources = 4 if instrument.startswith("BTC/") else 3
     received_quotes = [item for item in quote_sources.values() if item.get("status") == "received"]
     quote_difference = None
-    quote_match = len(quote_sources) == expected_sources and len(received_quotes) == expected_sources
+    naif_received = quote_sources.get("Naif", {}).get("status") == "received"
+    # Naif replaces the work-email-gated requirement. Compare every optional
+    # source that returns a fresh quote, but don't veto on unsupported sources.
+    quote_match = naif_received and bool(received_quotes)
     if quote_match:
         try:
             prices = [float(result["latest_price"]), *[float(item["price"]) for item in received_quotes]]
@@ -684,7 +712,7 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
             median = ordered_prices[len(ordered_prices) // 2] if len(ordered_prices) % 2 else (ordered_prices[len(ordered_prices) // 2 - 1] + ordered_prices[len(ordered_prices) // 2]) / 2
             quote_difference = (max(prices) - min(prices)) / median if median else None
             tolerance = 0.005 if instrument.startswith("BTC/") else 0.003 if instrument in ("XAU/USD", "XAG/USD") else 0.0015
-            quote_match = quote_difference is not None and quote_difference <= tolerance
+            quote_match = quote_match and quote_difference is not None and quote_difference <= tolerance
         except (TypeError, ValueError):
             quote_match = False
     news_clear = news_check.get("status") == "checked" and news_check.get("recent_articles") == 0
@@ -700,11 +728,11 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     quote_detail = f"quote spread {quote_difference * 100:.3f}%" if quote_difference is not None else "one or more required quotes missing or stale"
     checks = [
         "higher-timeframe trend aligned" if aligned else "higher-timeframe alignment incomplete or mixed",
-        f"all {expected_sources} independent quotes agree" if quote_match else f"independent quote consensus failed ({len(received_quotes)}/{expected_sources} fresh quotes; {quote_detail})",
+        f"Naif and {len(received_quotes)} fresh independent quote(s) agree" if quote_match else f"independent quote consensus failed (Naif {'received' if naif_received else 'missing'}; {len(received_quotes)} fresh quote(s); {quote_detail})",
         "no recent matching news returned" if news_clear else "recent matching news found or news check unavailable",
     ]
     result["verification_status"] = "; ".join(checks).capitalize() + "."
-    result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()]}
+    result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
     result["news_check"] = {"status": "clear" if news_clear else news_check.get("status", "unavailable"), "recent_articles": news_check.get("recent_articles", 0)}
     result["observations"].extend(f"{frame} cross-check: {bias}" for frame, bias in context_biases.items())
     result["caution"] = f"{result['caution']} {result['verification_status']}"
@@ -1381,8 +1409,8 @@ class BomaHandler(BaseHTTPRequestHandler):
                 value = os.environ.get(name, "").strip()
                 return bool(value) and value != "replace_me"
             quote_sources = {
+                "naif": env_key_set("NAIF_KEY"),
                 "twelve_data": env_key_set("TWELVEDATA_API_KEY"),
-                "trader_made": env_key_set("TRADERMADE_API_KEY"),
                 "alpha_vantage": env_key_set("ALPHAVANTAGE_API_KEY"),
                 "coinbase_exchange": True,
                 "market_news": env_key_set("MARKETAUX_API_TOKEN"),

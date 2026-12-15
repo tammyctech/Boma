@@ -782,6 +782,10 @@ function renderAnalysis(data) {
     }
   }
   setText('#observations', (data.observations || []).join(' · '));
+  const attribution = data.independent_quote?.attribution;
+  const attributionLink = document.querySelector('#market-attribution');
+  attributionLink.hidden = !attribution;
+  if (attribution) { attributionLink.href = attribution.url; attributionLink.textContent = attribution.text; }
   setText('#market-structure', `Market structure: ${data.market_structure || data.setup || 'Not clear from the chart'}`);
   setText('#confidence-basis', `Confidence evidence: ${data.confidence_basis || 'Based on visible chart clarity and alignment; not a win probability.'}`);
   setText('#risk-level', `Risk level: ${data.risk_level || 'Unassessed'}`);
