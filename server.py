@@ -26,6 +26,7 @@ from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlencode, urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ROOT = Path(__file__).resolve().parent
 
@@ -265,8 +266,8 @@ def fetch_independent_quote(instrument: str) -> dict:
     if not api_key or api_key == "replace_me":
         return {"status": "unavailable", "reason": "Twelve Data is not configured."}
     symbol = instrument
-    query = urlencode({"symbol": symbol, "apikey": api_key})
-    request = urllib.request.Request(f"https://api.twelvedata.com/quote?{query}", headers={"User-Agent": "BomaChartDesk/1.0"})
+    query = urlencode({"symbol": symbol, "interval": "1min", "outputsize": 1, "apikey": api_key})
+    request = urllib.request.Request(f"https://api.twelvedata.com/time_series?{query}", headers={"User-Agent": "BomaChartDesk/1.0"})
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
             payload = json.loads(response.read().decode("utf-8"))
@@ -275,9 +276,16 @@ def fetch_independent_quote(instrument: str) -> dict:
     if not isinstance(payload, dict) or payload.get("status") == "error":
         return {"status": "unavailable", "reason": "Twelve Data has no quote for this instrument."}
     try:
-        price = float(payload.get("close", payload.get("price")))
-        timestamp = int(payload.get("timestamp", 0))
-    except (TypeError, ValueError):
+        latest = payload["values"][0]
+        price = float(latest["close"])
+        observed_at = datetime.fromisoformat(str(latest["datetime"]).replace("Z", "+00:00"))
+        if observed_at.tzinfo is None:
+            try:
+                observed_at = observed_at.replace(tzinfo=ZoneInfo(payload.get("meta", {}).get("timezone", "UTC")))
+            except ZoneInfoNotFoundError:
+                return {"status": "unavailable", "reason": "Twelve Data returned an unknown candle timezone."}
+        timestamp = int(observed_at.timestamp())
+    except (IndexError, KeyError, TypeError, ValueError):
         return {"status": "unavailable", "reason": "Twelve Data returned a quote without a valid price or timestamp."}
     age = time.time() - timestamp
     if price <= 0 or timestamp <= 0 or age < -60 or age > 300:
