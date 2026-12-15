@@ -70,8 +70,6 @@ FOREX_SYMBOLS = {
     "GBP/JPY": "GBPJPY", "EUR/AUD": "EURAUD", "AUD/JPY": "AUDJPY",
 }
 LIVE_SYMBOLS = {**FOREX_SYMBOLS, "XAU/USD": "XAUUSD", "XAG/USD": "XAGUSD", "BTC/USD": "BTCUSD", "BTC/USDT": "BTCUSDT"}
-NEWS_CACHE: dict[str, tuple[float, dict]] = {}
-NEWS_CACHE_LOCK = threading.Lock()
 
 
 def redis_command(*parts):
@@ -427,53 +425,6 @@ def fetch_independent_quotes(instrument: str) -> dict:
     return {"sources": results}
 
 
-def fetch_relevant_news(instrument: str) -> dict:
-    """Check for recent instrument-tagged news; cache briefly to limit free-tier usage."""
-    api_key = os.environ.get("MARKETAUX_API_TOKEN", "").strip()
-    if not api_key or api_key == "replace_me":
-        return {"status": "unavailable", "reason": "Marketaux is not configured."}
-    now = time.time()
-    redis_key = f"boma:market:news:{hashlib.sha256(instrument.encode('utf-8')).hexdigest()}"
-    with NEWS_CACHE_LOCK:
-        cached = NEWS_CACHE.get(instrument)
-        if cached and now - cached[0] < 900:
-            return dict(cached[1])
-    try:
-        cached_raw = redis_command("GET", redis_key)
-        if cached_raw:
-            cached_value = json.loads(str(cached_raw))
-            if isinstance(cached_value, dict) and cached_value.get("status") == "checked":
-                with NEWS_CACHE_LOCK:
-                    NEWS_CACHE[instrument] = (now, cached_value)
-                return cached_value
-    except (RuntimeError, TypeError, json.JSONDecodeError):
-        # Local development can continue without Redis; Vercel instances share this cache.
-        pass
-    symbols = {
-        "BTC/USD": "BTCUSD,BTC", "BTC/USDT": "BTCUSDT,BTCUSD,BTC",
-        "XAU/USD": "XAUUSD,XAU", "XAG/USD": "XAGUSD,XAG",
-    }.get(instrument, f"{instrument.replace('/', '')},{instrument.split('/')[0]},{instrument.split('/')[1]}")
-    published_after = datetime.utcfromtimestamp(now - 3600).strftime("%Y-%m-%dT%H:%M")
-    query = urlencode({"api_token": api_key, "symbols": symbols, "filter_entities": "true", "published_after": published_after, "language": "en", "limit": 3})
-    request = urllib.request.Request(f"https://api.marketaux.com/v1/news/all?{query}", headers={"User-Agent": "BomaChartDesk/1.0"})
-    try:
-        with urllib.request.urlopen(request, timeout=8) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-        return {"status": "unavailable", "reason": f"Marketaux could not verify recent news ({type(error).__name__})."}
-    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-        return {"status": "unavailable", "reason": "Marketaux returned an unreadable news response."}
-    articles = payload["data"]
-    result = {"status": "checked", "recent_articles": len(articles), "reason": "Recent instrument-tagged news was checked."}
-    with NEWS_CACHE_LOCK:
-        NEWS_CACHE[instrument] = (now, result)
-    try:
-        redis_command("SET", redis_key, json.dumps(result, separators=(",", ":")), "EX", 900)
-    except RuntimeError:
-        pass
-    return result
-
-
 def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, trading_style: str, account: dict, source: str) -> dict:
     # Do not let a candle that is still forming decide the direction.
     closed_candles = [candle for candle in candles if candle.get("closed") is not False]
@@ -636,7 +587,7 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
         "support_levels": f"Recent {timeframe} swing low: {fmt(swing_low)}",
         "resistance_levels": f"Recent {timeframe} swing high: {fmt(swing_high)}",
         "indicator_confirmation": f"EMA {fast_period}/{slow_period}: {'bullish' if ema_fast > ema_slow and fast_rising else 'bearish' if ema_fast < ema_slow and fast_falling else 'mixed'}; RSI ({rsi_period}) {rsi:.1f}; momentum {'up' if momentum_up else 'down' if momentum_down else 'flat'}.",
-        "verification_status": "Selected timeframe only; higher-timeframe, independent-source, and news checks are pending.",
+        "verification_status": "Selected timeframe only; higher-timeframe and independent-source checks are pending.",
         "setup": f"Live {timeframe} {trading_style.lower()} read: {trend}; RSI ({rsi_period}) is {rsi:.1f}; structure is {structure}; recent momentum is {'up' if momentum_up else 'down' if momentum_down else 'flat'}.",
         "confidence": confidence, "entry_low": entry_low, "entry_high": entry_high,
         "stop_loss": stop, "take_profit_1": target_one, "take_profit_2": target_two, "take_profit_3": target_three,
@@ -692,7 +643,7 @@ def timeframe_bias(candles: list[dict]) -> str:
     return "neutral"
 
 
-def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, trading_style: str, account: dict, source: str, context: dict[str, list[dict]], independent_quote: dict, news_check: dict) -> dict:
+def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, trading_style: str, account: dict, source: str, context: dict[str, list[dict]], independent_quote: dict) -> dict:
     result = analyze_live_candles(candles, instrument, timeframe, trading_style, account, source)
     required_context = CONTEXT_TIMEFRAMES.get(trading_style, {}).get(timeframe, ())
     context_biases = {frame: timeframe_bias(context[frame]) for frame in required_context if frame in context}
@@ -726,28 +677,21 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
         agreeing_quotes = []
         outlier_sources = received_quotes[:]
         quote_match = False
-    news_clear = news_check.get("status") == "checked" and news_check.get("recent_articles") == 0
     result["observations"].extend(
         f"{provider}: {item.get('price'):.8g} · {item.get('age_seconds')}s old" + (" · outlier vs candle feed" if item in outlier_sources else "") if item.get("status") == "received"
         else f"{provider}: {item.get('status', 'unavailable')} · {item.get('reason', 'not verified')}"
         for provider, item in quote_sources.items()
     )
-    result["observations"].append(
-        f"Market news: {news_check.get('recent_articles')} matching articles in the last hour"
-        if news_check.get("status") == "checked" else f"Market news: unavailable · {news_check.get('reason', 'not verified')}"
-    )
     quote_detail = f"consensus spread {quote_difference * 100:.3f}%" if quote_difference is not None else "no fresh independent quote agrees with the candle feed"
     checks = [
         "higher-timeframe trend aligned" if aligned else "higher-timeframe alignment incomplete or mixed",
         f"candle feed and {len(agreeing_quotes)} fresh quote(s) agree ({quote_detail})" if quote_match else f"independent quote consensus failed ({len(received_quotes)} fresh quote(s); {quote_detail})",
-        "no recent matching news returned" if news_clear else "recent matching news found or news check unavailable",
     ]
     result["verification_status"] = "; ".join(checks).capitalize() + "."
     result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "consensus_sources": ["Boma candle feed", *[item.get("provider") for item in agreeing_quotes]], "outlier_sources": [item.get("provider") for item in outlier_sources], "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
-    result["news_check"] = {"status": "clear" if news_clear else news_check.get("status", "unavailable"), "recent_articles": news_check.get("recent_articles", 0)}
     result["observations"].extend(f"{frame} cross-check: {bias}" for frame, bias in context_biases.items())
     result["caution"] = f"{result['caution']} {result['verification_status']}"
-    if not aligned or not quote_match or not news_clear:
+    if not aligned or not quote_match:
         result["tradeable_setup"] = False
         result["final_instruction"] = "NO TRADE. WAIT FOR BETTER CONFIRMATION."
         result["tradeability_reason"] = "Independent verification did not pass every required check. " + result["verification_status"]
@@ -761,9 +705,8 @@ def analyze_live_with_context(candles: list[dict], instrument: str, timeframe: s
     context_frames = CONTEXT_TIMEFRAMES.get(trading_style, {}).get(timeframe, ())
     context: dict[str, list[dict]] = {}
     independent_quote: dict = {"sources": {}}
-    news_check: dict = {"status": "unavailable", "reason": "not checked"}
     with ThreadPoolExecutor(max_workers=max(2, len(context_frames))) as executor:
-        futures = {executor.submit(fetch_independent_quotes, instrument): "independent_quote", executor.submit(fetch_relevant_news, instrument): "news_check"}
+        futures = {executor.submit(fetch_independent_quotes, instrument): "independent_quote"}
         futures.update({executor.submit(fetch_live_candles, instrument, frame): frame for frame in context_frames})
         for future in as_completed(futures):
             frame = futures[future]
@@ -771,13 +714,11 @@ def analyze_live_with_context(candles: list[dict], instrument: str, timeframe: s
                 value = future.result()
                 if frame == "independent_quote":
                     independent_quote = value
-                elif frame == "news_check":
-                    news_check = value
                 else:
                     context[frame], _ = value
             except Exception as error:
                 print(f"Boma {frame} verification unavailable for {instrument}:", str(error), file=sys.stderr)
-    return analyze_live_verified(candles, instrument, timeframe, trading_style, account, source, context, independent_quote, news_check)
+    return analyze_live_verified(candles, instrument, timeframe, trading_style, account, source, context, independent_quote)
 
 SCHEMA = {
     "type": "object",
@@ -793,7 +734,7 @@ SCHEMA = {
         "support_levels": {"type": "string", "description": "Visible or candle-derived support levels with timeframe; otherwise Not readable."},
         "resistance_levels": {"type": "string", "description": "Visible or candle-derived resistance levels with timeframe; otherwise Not readable."},
         "indicator_confirmation": {"type": "string", "description": "Indicators actually visible in the screenshot and whether they confirm or conflict; do not invent indicators."},
-        "verification_status": {"type": "string", "description": "Clearly list checks performed and unavailable checks. Never claim external, live, news, or historical verification without data."},
+        "verification_status": {"type": "string", "description": "Clearly list checks performed and unavailable checks. Never claim external, live, or historical verification without data."},
         "setup": {"type": "string"},
         "confidence": {"type": "integer"},
         "entry_low": {"type": "string"},
@@ -887,7 +828,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
     system_prompt = (
         "You are Boma, a disciplined technical-chart analyst following a strict verification and capital-preservation protocol. Analyze only evidence visible in supplied chart screenshots. "
         "Before forming a directional view, independently inspect price action, candle closes and wicks, trend, momentum, support/resistance, and any visible indicators twice. Cross-check observations against the other supplied timeframes. These are repeated readings of the supplied images, not independent market-data providers. "
-        "A screenshot is historical up to its capture time. You cannot verify a current price, live quote, historical strategy performance, or relevant news from screenshots alone; say so and never imply those checks were completed. Fill current_market_price only with the text 'Not verified live; screenshot shows historical data' for screenshot-only analysis. "
+        "A screenshot is historical up to its capture time. You cannot verify a current price, live quote, or historical strategy performance from screenshots alone; say so and never imply those checks were completed. Fill current_market_price only with the text 'Not verified live; screenshot shows historical data' for screenshot-only analysis. "
         "Do not manufacture multi-timeframe agreement. If fewer than two distinct timeframe charts are supplied, timeframe_alignment must be single timeframe and direction must be neutral: screenshot-only evidence is insufficient to issue BUY or SELL under this protocol. If supplied timeframes disagree or cannot be read, choose neutral and WAIT. "
         "This is educational market information, not financial advice. Do not invent prices, indicators, patterns, or levels. "
         "Set chart_readable false only when the candle structure itself is too unclear for a directional read. If price labels are unreadable but candle structure is visible, keep chart_readable true and use 'Not readable' for only the affected price levels. "
@@ -1016,7 +957,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         and timeframe_match != "mismatch"
     )
     valid_rr = calculated_rr is not None and calculated_rr >= 2
-    # Screenshot analysis has no live quote, independent source, or news feed to verify execution-time risk.
+    # Screenshot analysis has no live quote or independent source to verify execution-time risk.
     tradeable = False
     result["directional_setup"] = directional_setup
     result["tradeable_setup"] = tradeable
@@ -1061,7 +1002,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         elif alignment != "aligned":
             result["tradeability_reason"] = "The supplied timeframes do not provide clear agreement. Resolve the mixed or conflicting evidence before considering a trade."
         else:
-            result["tradeability_reason"] = "The chart timeframes align, but the screenshot cannot verify the current quote, a second data source, or relevant news. No executable BUY or SELL signal is issued."
+            result["tradeability_reason"] = "The chart timeframes align, but the screenshot cannot verify the current quote or a second data source. No executable BUY or SELL signal is issued."
     if not directional_setup:
         for key in critical_levels:
             result[key] = "Not shown"
@@ -1079,7 +1020,7 @@ def analyze_chart(images: list[tuple[bytes, str, str]], instrument: str, timefra
         if isinstance(value, str) and value and value.lower() not in ("not readable", "not shown"):
             observations.append(f"{label}: {value}")
     result["observations"] = observations
-    result["verification_status"] = "Screenshot evidence only. Current price, independent market data, relevant news, and historical performance were not verified."
+    result["verification_status"] = "Screenshot evidence only. Current price, independent market data, and historical performance were not verified."
     result["caution"] = f"{result.get('caution', '')} {result['verification_status']}"
     result["trading_style"] = trading_style
     result["analysis_method"] = analysis_method
@@ -1424,7 +1365,6 @@ class BomaHandler(BaseHTTPRequestHandler):
                 "twelve_data": env_key_set("TWELVEDATA_API_KEY"),
                 "alpha_vantage": env_key_set("ALPHAVANTAGE_API_KEY"),
                 "coinbase_exchange": True,
-                "market_news": env_key_set("MARKETAUX_API_TOKEN"),
             }
             self.send_json(200, {"ok": True, "configured": configured, "provider": config["provider"], "model": config["model"], "market_verification": quote_sources})
             return
