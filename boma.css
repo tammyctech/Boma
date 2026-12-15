@@ -127,7 +127,7 @@
 .mobile-pin-cell { display: block; width: 13px; height: 13px; border: 1px solid var(--line-strong); border-radius: 50%; background: #FFFFFF; }
 .mobile-pin-cell.is-filled { border-color: var(--green); background: var(--green); }
 .pin-keypad { display: grid; grid-template-columns: repeat(3, 88px); column-gap: 16px; row-gap: 12px; justify-content: center; margin: 16px auto 0; background: transparent; }
-.pin-key { width: 88px; height: 88px; border: 1.5px solid #DCE6D8; border-radius: 50%; background: #FFFFFF; color: #17191C; font: 500 44px/1 var(--sans); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; transition: transform 130ms ease, background-color 130ms ease; -webkit-tap-highlight-color: transparent; }
+.pin-key { width: 88px; height: 88px; border: 1.5px solid #DCE6D8; border-radius: 50%; background: #F1F2F4; color: #17191C; font: 500 44px/1 var(--sans); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; transition: transform 130ms ease, background-color 130ms ease; -webkit-tap-highlight-color: transparent; }
 .pin-key:active { transform: scale(.94); background: #E5E7EA; }
 .pin-key-delete { font-size: 24px; }
 .pin-keypad-spacer { width: 88px; height: 88px; }
