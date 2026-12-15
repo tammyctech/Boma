@@ -45,5 +45,7 @@ Install the finished build on your phone, sign in, open **Account → Market ale
 - The scan runs for signed-in users who have enabled alerts and registered a push token.
 - Supported pair/timeframe/style combinations are validated when settings are saved.
 - Boma suppresses repeated notifications for the same direction and market for six hours. A new opposite-direction setup can alert immediately.
-- Quotes come from the same indicative/live feeds used by Boma analysis and may differ from a broker. A notification is not a guarantee and does not place a trade.
+- Live signals require the server-side `TWELVEDATA_API_KEY` and `MARKETAUX_API_TOKEN` environment variables. Add them in Vercel under **Settings → Environment Variables**, select Production (and Preview if needed), then redeploy. Keep both keys private; never add a `NEXT_PUBLIC_` prefix or commit actual keys.
+- Twelve Data supplies an independent quote comparison. Its free Basic tier is for evaluating the API and is not licensed for a customer-facing production app; check its commercial plan and exchange permissions before using it with Boma users. Marketaux's free tier allows 25 requests per day, so its quota may be exhausted during frequent analyses; missing, stale, or unavailable checks keep the result at WAIT. See [Twelve Data commercial pricing](https://twelvedata.com/pricing-business) and [Marketaux pricing](https://www.marketaux.com/pricing).
+- Quotes may differ from your broker. A notification is not a guarantee and does not place a trade.
 - The Vercel function is limited to 60 seconds. The free scheduler has no uptime guarantee, so checks may occasionally arrive late.
