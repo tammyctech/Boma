@@ -500,8 +500,10 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     lower_low = min(item["low"] for item in recent) < min(item["low"] for item in prior)
     momentum_up = closes[-1] > closes[-1 - momentum_bars]
     momentum_down = closes[-1] < closes[-1 - momentum_bars]
-    rsi_bull_floor = 50 if trading_style == "Scalping" else 45
-    rsi_bear_ceiling = 50 if trading_style == "Scalping" else 55
+    # RSI 7 swings quickly on scalp charts. Allow a modest pullback into the
+    # 45–55 neutral band when trend, slope, and momentum or structure confirm.
+    rsi_bull_floor = 45
+    rsi_bear_ceiling = 55
     bullish_checks = (
         close > ema_fast, ema_fast > ema_slow, fast_rising, momentum_up,
         rsi_bull_floor <= rsi <= 78, higher_high and higher_low,
