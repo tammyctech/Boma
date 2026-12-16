@@ -736,7 +736,11 @@ def analyze_live_with_llm(candles: list[dict], context: dict[str, list[dict]], i
         "max_output_tokens": 2400,
     }
     if provider == "openrouter":
-        payload["reasoning"] = {"effort": "low"}
+        # Nemotron enables reasoning by default; disable it for this compact
+        # structured task so hidden reasoning tokens don't consume the output cap.
+        payload["reasoning"] = {"effort": "none"}
+    elif provider == "openai" and re.match(r"^gpt-5\.(2|4)", config["model"]):
+        payload["reasoning"] = {"effort": "none"}
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     if provider == "openrouter":
         headers["X-Title"] = "Boma Live Analysis"
