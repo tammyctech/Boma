@@ -510,17 +510,16 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
         close < ema_fast, ema_fast < ema_slow, fast_falling, momentum_down,
         22 <= rsi <= rsi_bear_ceiling, lower_high and lower_low,
     )
-    # A complete pair of higher highs/higher lows is useful confirmation but
-    # can lag a valid trend continuation for hours, especially on gold. Keep
-    # the three core trend checks and RSI guard, then accept either fresh
-    # momentum or a completed swing structure as the final confirmation.
+    # Allow a controlled pullback around the fast EMA. Requiring price to stay
+    # strictly above/below that average duplicated the trend test and rejected
+    # otherwise valid continuation setups with a modest retracement.
     bullish_alignment = (
-        close > ema_fast and ema_fast > ema_slow and fast_rising
+        close >= ema_fast - atr and ema_fast > ema_slow and fast_rising
         and (momentum_up or (higher_high and higher_low))
         and rsi_bull_floor <= rsi <= 78
     )
     bearish_alignment = (
-        close < ema_fast and ema_fast < ema_slow and fast_falling
+        close <= ema_fast + atr and ema_fast < ema_slow and fast_falling
         and (momentum_down or (lower_high and lower_low))
         and 22 <= rsi <= rsi_bear_ceiling
     )
