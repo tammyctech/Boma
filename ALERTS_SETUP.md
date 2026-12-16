@@ -1,6 +1,6 @@
 # Boma scheduled market alerts
 
-Boma checks configured markets on the server every three minutes. It uses the existing rule-based live analysis and sends a mobile push only when a new tradeable BUY or SELL setup appears. Alerts include the entry zone, stop, first target, timeframe, and a reminder to confirm the setup in Boma. They do not place orders.
+Boma checks configured markets on the server every three minutes. It sends each market's candles and timeframe context to the configured AI provider, then applies Boma's quote and risk checks before sending a push for a qualifying BUY or SELL setup. Alerts include the entry zone, stop, first target, timeframe, and a reminder to confirm the setup in Boma. They do not place orders. Each market scan uses an AI request, so provider latency, availability, rate limits, and usage charges apply.
 
 ## 1. Configure the scheduler secret
 
@@ -43,6 +43,7 @@ Install the finished build on your phone, sign in, open **Account → Market ale
 ## Notes
 
 - The scan runs for signed-in users who have enabled alerts and registered a push token.
+- Configure `BOMA_AI_PROVIDER` and its matching `OPENAI_API_KEY` or `OPENROUTER_API_KEY` in Vercel; scheduled analyses use the same live AI configuration as manual analyses.
 - Supported pair/timeframe/style combinations are validated when settings are saved.
 - Live analysis requires all configured higher-timeframe candles to load. Neutral higher timeframes do not block an otherwise valid directional setup; an opposing trend or missing timeframe data still blocks it. One-hour setups check 4H and 1D; position trades on 1D also check 1W.
 - A modest pullback within 1 ATR of the fast EMA can retain a directional setup when the EMA trend and slope, momentum or swing structure, and RSI agree. Price more than 2 ATR from the fast EMA remains blocked as extended.

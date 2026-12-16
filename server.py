@@ -666,8 +666,221 @@ def timeframe_bias(candles: list[dict]) -> str:
     return "neutral"
 
 
+LIVE_LLM_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "decision": {"type": "string", "enum": ["BUY", "SELL", "WAIT"]},
+        "setup": {"type": "string"},
+        "confidence": {"type": "integer"},
+        "confidence_basis": {"type": "string"},
+        "market_structure": {"type": "string"},
+        "entry_low": {"type": "number"},
+        "entry_high": {"type": "number"},
+        "stop_loss": {"type": "number"},
+        "take_profit_1": {"type": "number"},
+        "take_profit_2": {"type": "number"},
+        "take_profit_3": {"type": "number"},
+        "confirmation": {"type": "string"},
+        "invalidation": {"type": "string"},
+        "observations": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["decision", "setup", "confidence", "confidence_basis", "market_structure", "entry_low", "entry_high", "stop_loss", "take_profit_1", "take_profit_2", "take_profit_3", "confirmation", "invalidation", "observations"],
+}
+
+
+def analyze_live_with_llm(candles: list[dict], context: dict[str, list[dict]], instrument: str, timeframe: str, trading_style: str, rule_read: dict) -> dict:
+    config = ai_provider_config()
+    provider, api_key = config["provider"], config["key"]
+    if not config["url"] or not api_key or api_key == "replace_me":
+        key_name = "OPENROUTER_API_KEY" if provider == "openrouter" else "OPENAI_API_KEY"
+        raise RuntimeError(f"Configure {key_name} in Vercel to enable live AI analysis.")
+
+    def compact_bars(rows: list[dict]) -> list[list[float]]:
+        closed = [candle for candle in rows if candle.get("closed") is not False][-48:]
+        return [[round(float(candle[key]), 8) for key in ("open", "high", "low", "close")] for candle in closed]
+
+    frames = {timeframe: compact_bars(candles)}
+    frames.update({frame: compact_bars(rows) for frame, rows in context.items()})
+    market_input = {
+        "instrument": instrument,
+        "selected_timeframe": timeframe,
+        "trading_horizon": trading_style,
+        "primary_feed": rule_read.get("data_source"),
+        "latest_closed_price": rule_read.get("latest_price"),
+        "rule_based_read_for_reference_only": {
+            "direction": rule_read.get("direction"),
+            "setup": rule_read.get("setup"),
+            "indicators": rule_read.get("observations", []),
+        },
+        "ohlc_bars_oldest_to_newest": frames,
+    }
+    system_prompt = (
+        "You are Boma's live technical chart analyst. Analyze only the supplied OHLC candles and indicator summary. "
+        "The selected timeframe is the execution view; inspect every supplied higher timeframe for trend, pullbacks, ranges, and contradictions. "
+        "Choose BUY or SELL only when price structure and momentum support a conditional setup; otherwise choose WAIT. A neutral higher timeframe is context, not confirmation. "
+        "Never invent indicators, prices, news, or market context. Use the supplied candle values to derive all levels. "
+        "For BUY, stop must be below entry and target 1 above entry. For SELL, stop must be above entry and target 1 below entry. "
+        "Only propose a decision when target 1 offers at least 1:2 risk-to-reward. If no valid structure-based levels exist, choose WAIT and set all six numeric price fields to 0. "
+        "Entry should be near the latest close, not a distant prediction. Stops should follow recent swing invalidation and targets should use visible candle structure. "
+        "Confidence is chart clarity, never a win probability. Keep setup and observations concise. The reference rule read may be wrong; independently assess the supplied candles."
+    )
+    payload = {
+        "model": config["model"],
+        "store": False,
+        "input": [
+            {"role": "system", "content": [{"type": "input_text", "text": system_prompt}]},
+            {"role": "user", "content": [{"type": "input_text", "text": json.dumps(market_input, separators=(",", ":"))}]},
+        ],
+        "text": {"format": {"type": "json_schema", "name": "boma_live_analysis", "strict": True, "schema": LIVE_LLM_SCHEMA}},
+        "max_output_tokens": 1400,
+    }
+    if provider == "openrouter":
+        payload["reasoning"] = {"effort": "low"}
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    if provider == "openrouter":
+        headers["X-Title"] = "Boma Live Analysis"
+    request = urllib.request.Request(config["url"], data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=35) as response:
+            api_response = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise RuntimeError(f"{provider} rejected the configured key or model. Check provider access.") from error
+        if error.code == 429:
+            raise RuntimeError(f"{provider} rate limit reached. Try again later or check your plan.") from error
+        raise RuntimeError(f"{provider} live analysis request failed (HTTP {error.code}).") from error
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Could not complete live AI analysis ({type(error).__name__}).") from error
+    if not isinstance(api_response, dict):
+        raise RuntimeError("The live AI provider returned an invalid response.")
+    if api_response.get("status") == "incomplete":
+        raise RuntimeError("The live AI analysis did not complete. Retry shortly.")
+    try:
+        parsed = json.loads(extract_response_text(api_response))
+        if not isinstance(parsed, dict) or any(key not in parsed for key in LIVE_LLM_SCHEMA["required"]):
+            raise ValueError("required fields missing")
+        if parsed.get("decision") not in ("BUY", "SELL", "WAIT"):
+            raise ValueError("invalid decision")
+        if type(parsed.get("confidence")) is not int or not 0 <= parsed["confidence"] <= 100:
+            raise ValueError("invalid confidence")
+        for key in ("entry_low", "entry_high", "stop_loss", "take_profit_1", "take_profit_2", "take_profit_3"):
+            if type(parsed.get(key)) not in (int, float) or not math.isfinite(parsed[key]):
+                raise ValueError("invalid price level")
+        return parsed
+    except (ValueError, TypeError, json.JSONDecodeError) as error:
+        raise RuntimeError("The live AI returned an unreadable analysis. Retry or check the selected model.") from error
+
+
 def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, trading_style: str, account: dict, source: str, context: dict[str, list[dict]], independent_quote: dict) -> dict:
     result = analyze_live_candles(candles, instrument, timeframe, trading_style, account, source)
+    rule_direction = result.get("direction", "neutral")
+    ai_error = None
+    ai_decision = "WAIT"
+    plan_valid = False
+    try:
+        ai_read = analyze_live_with_llm(candles, context, instrument, timeframe, trading_style, result)
+        ai_decision = ai_read["decision"]
+        ai_direction = {"BUY": "bullish", "SELL": "bearish", "WAIT": "neutral"}[ai_decision]
+        result["analysis_method"] = f"Live AI analysis · {ai_provider_config()['provider']}"
+        result["direction"] = ai_direction
+        result["setup"] = str(ai_read["setup"])[:260]
+        result["market_structure"] = str(ai_read["market_structure"])[:180]
+        result["confidence"] = max(0, min(100, int(ai_read["confidence"])))
+        result["confidence_basis"] = str(ai_read["confidence_basis"])[:220] + " This is chart clarity, not a win probability."
+        result["confirmation"] = str(ai_read["confirmation"])[:220]
+        result["invalidation"] = str(ai_read["invalidation"])[:220]
+        if rule_direction in ("bullish", "bearish") and ai_direction != rule_direction:
+            result["observations"].append(f"Rule-based indicator read: {rule_direction}; AI candle read: {ai_direction}.")
+        if isinstance(ai_read.get("observations"), list):
+            result["observations"].extend(str(item)[:180] for item in ai_read["observations"][:3])
+
+        if ai_direction in ("bullish", "bearish"):
+            try:
+                price_levels = {name: float(ai_read[name]) for name in ("entry_low", "entry_high", "stop_loss", "take_profit_1")}
+                entry_low_value, entry_high_value = price_levels["entry_low"], price_levels["entry_high"]
+                stop_value, target_value = price_levels["stop_loss"], price_levels["take_profit_1"]
+                entry_mid = (entry_low_value + entry_high_value) / 2
+                closed_for_risk = [item for item in candles if item.get("closed") is not False]
+                if len(closed_for_risk) < 50 and len(candles) > 50:
+                    closed_for_risk = candles[:-1]
+                latest = float(result["latest_price"])
+                period = 7 if trading_style == "Scalping" else 14
+                risk_ranges = []
+                for index in range(max(1, len(closed_for_risk) - period), len(closed_for_risk)):
+                    bar, previous = closed_for_risk[index], closed_for_risk[index - 1]
+                    risk_ranges.append(max(bar["high"] - bar["low"], abs(bar["high"] - previous["close"]), abs(bar["low"] - previous["close"])))
+                atr = sum(risk_ranges) / len(risk_ranges) if risk_ranges else 0
+                recent_for_structure = closed_for_risk[-12:]
+                swing_low = min(float(bar["low"]) for bar in recent_for_structure)
+                swing_high = max(float(bar["high"]) for bar in recent_for_structure)
+                if ai_direction == "bullish":
+                    risk_distance, reward_distance = entry_mid - stop_value, target_value - entry_mid
+                    stop_invalidates = stop_value < swing_low
+                else:
+                    risk_distance, reward_distance = stop_value - entry_mid, entry_mid - target_value
+                    stop_invalidates = stop_value > swing_high
+                ratio = reward_distance / risk_distance if risk_distance > 0 else 0
+                levels_ordered = (
+                    entry_low_value <= entry_high_value
+                    and (stop_value < entry_low_value < entry_high_value < target_value if ai_direction == "bullish" else target_value < entry_low_value < entry_high_value < stop_value)
+                )
+                levels_plausible = (
+                    atr > 0 and abs(entry_mid - latest) <= 2 * atr
+                    and 0 < risk_distance <= 4 * atr
+                    and 0 < reward_distance <= 8 * atr
+                    and (entry_high_value - entry_low_value) <= 1.5 * atr
+                )
+                # The small buffer protects the displayed RR after price rounding.
+                plan_valid = levels_ordered and stop_invalidates and levels_plausible and ratio >= 2.05
+                if plan_valid:
+                    digits = 3 if instrument.endswith("/JPY") else 5 if instrument in FOREX_SYMBOLS else 2
+                    fmt_level = lambda value: f"{value:,.{digits}f}"
+                    result["entry_low"] = fmt_level(entry_low_value)
+                    result["entry_high"] = fmt_level(entry_high_value)
+                    result["stop_loss"] = fmt_level(stop_value)
+                    result["take_profit_1"] = fmt_level(target_value)
+                    for key in ("take_profit_2", "take_profit_3"):
+                        try:
+                            candidate = float(ai_read[key])
+                            in_direction = candidate > target_value if ai_direction == "bullish" else candidate < target_value
+                            within_range = abs(candidate - latest) <= 10 * atr
+                            result[key] = fmt_level(candidate) if candidate > 0 and in_direction and within_range else "Not shown"
+                        except (TypeError, ValueError):
+                            result[key] = "Not shown"
+                    result["risk_reward"] = f"1:{ratio:.2f}"
+                    result["tradeable_setup"] = True
+                    result["directional_setup"] = True
+                    result["tradeability_reason"] = f"The live AI identified a conditional {ai_decision.lower()} setup and Boma validated its levels and risk. Confirm the stated candle close before entry."
+                    result["final_instruction"] = f"Wait for the stated {timeframe} candle confirmation; do not enter immediately."
+                else:
+                    result["entry_low"] = result["entry_high"] = result["stop_loss"] = "Not shown"
+                    result["take_profit_1"] = result["take_profit_2"] = result["take_profit_3"] = "Not shown"
+                    result["risk_reward"] = "Not shown"
+                    result["tradeable_setup"] = False
+                    result["directional_setup"] = True
+                    result["tradeability_reason"] = "The AI found a directional bias, but its proposed entry, stop, or target failed Boma's price and risk checks. No order plan is shown."
+            except (TypeError, ValueError, ZeroDivisionError):
+                plan_valid = False
+                result["tradeable_setup"] = False
+        else:
+            result["directional_setup"] = False
+            result["tradeable_setup"] = False
+            result["entry_low"] = result["entry_high"] = result["stop_loss"] = "Not shown"
+            result["take_profit_1"] = result["take_profit_2"] = result["take_profit_3"] = "Not shown"
+            result["risk_reward"] = "Not shown"
+            result["tradeability_reason"] = str(ai_read["setup"])[:260] or "The live AI did not find a confirmed setup."
+    except RuntimeError as error:
+        ai_error = str(error)
+        result["analysis_method"] = "Live AI analysis unavailable"
+        result["direction"] = "neutral"
+        result["directional_setup"] = False
+        result["tradeable_setup"] = False
+        result["entry_low"] = result["entry_high"] = result["stop_loss"] = "Not shown"
+        result["take_profit_1"] = result["take_profit_2"] = result["take_profit_3"] = "Not shown"
+        result["risk_reward"] = "Not shown"
+        result["tradeability_reason"] = f"Live AI analysis failed: {ai_error}"
+
     required_context = CONTEXT_TIMEFRAMES.get(trading_style, {}).get(timeframe, ())
     context_biases = {frame: timeframe_bias(context[frame]) for frame in required_context if frame in context}
     base_direction = result["direction"]
@@ -711,6 +924,7 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
         "higher-timeframe trend aligned" if aligned else "higher-timeframe check passed; neutral context allowed" if context_compatible else "higher-timeframe alignment incomplete or mixed",
         f"candle feed and {len(agreeing_quotes)} fresh quote(s) agree ({quote_detail})" if quote_match else f"independent quote consensus failed ({len(received_quotes)} fresh quote(s); {quote_detail})",
     ]
+    checks.append(f"live AI {ai_decision.lower()} · risk plan validated" if plan_valid else "live AI unavailable" if ai_error else "live AI decision WAIT" if ai_decision == "WAIT" else "live AI levels failed risk validation")
     result["verification_status"] = "; ".join(checks).capitalize() + "."
     result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "consensus_sources": ["Boma candle feed", *[item.get("provider") for item in agreeing_quotes]], "outlier_sources": [item.get("provider") for item in outlier_sources], "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
     result["observations"].extend(
@@ -719,10 +933,11 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     )
     result["observations"].extend(f"{frame} cross-check unavailable · candles not received" for frame in required_context if frame not in context_biases)
     result["caution"] = f"{result['caution']} {result['verification_status']}"
-    if not context_compatible or not quote_match:
+    if not context_compatible or not quote_match or ai_error or ai_decision == "WAIT" or not plan_valid:
         result["tradeable_setup"] = False
         result["final_instruction"] = "NO TRADE. WAIT FOR BETTER CONFIRMATION."
-        result["tradeability_reason"] = "Independent verification did not pass every required check. " + result["verification_status"]
+        if not ai_error and ai_decision != "WAIT" and plan_valid:
+            result["tradeability_reason"] = "Independent verification did not pass every required check. " + result["verification_status"]
         result["entry_low"] = result["entry_high"] = result["stop_loss"] = "Not shown"
         result["take_profit_1"] = result["take_profit_2"] = result["take_profit_3"] = "Not shown"
         result["risk_reward"] = "Not shown"
@@ -733,7 +948,7 @@ def analyze_live_with_context(candles: list[dict], instrument: str, timeframe: s
     context_frames = CONTEXT_TIMEFRAMES.get(trading_style, {}).get(timeframe, ())
     context: dict[str, list[dict]] = {}
     independent_quote: dict = {"sources": {}}
-    with ThreadPoolExecutor(max_workers=max(2, len(context_frames))) as executor:
+    with ThreadPoolExecutor(max_workers=max(2, len(context_frames) + 1)) as executor:
         futures = {executor.submit(fetch_independent_quotes, instrument): "independent_quote"}
         futures.update({executor.submit(fetch_live_candles, instrument, frame): frame for frame in context_frames})
         for future in as_completed(futures):

@@ -36,6 +36,7 @@ type Analysis = {
   instrument_seen?: string; timeframe?: string; timeframes?: string[]; timeframe_alignment?: string;
   setup?: string; confidence?: number; confidence_basis?: string; market_structure?: string;
   risk_level?: string; entry_low?: string; entry_high?: string; stop_loss?: string;
+  analysis_method?: string;
   take_profit_1?: string; take_profit_2?: string; take_profit_3?: string; risk_reward?: string;
   observations?: string[]; confirmation?: string; invalidation?: string; final_instruction?: string;
   caution?: string; tradeability_reason?: string; data_source?: string; latest_price?: number;
@@ -684,7 +685,7 @@ function AnalysisCard({data,pair,timeframe,onSave,onTrade}:{data:Analysis;pair:s
   const decision = data.tradeable_setup ? data.direction==='bullish'?'BUY':'SELL' : 'WAIT';
   const color = decision==='BUY'?C.greenText:decision==='SELL'?C.red:C.amber;
   return <View style={s.resultCard}>
-    <View style={s.resultHead}><View style={s.resultPair}><View style={s.pairIcon}><Text style={s.pairIconText}>{initials(data.instrument_selected||pair)}</Text></View><View><Text style={s.resultPairText}>{data.instrument_selected||pair}</Text><Text style={s.smallNote}>{data.timeframe||timeframe} · {data.timeframe_alignment||'single timeframe'}</Text></View></View><Text style={s.clarity}>{data.confidence||0}% CLARITY</Text></View>
+    <View style={s.resultHead}><View style={s.resultPair}><View style={s.pairIcon}><Text style={s.pairIconText}>{initials(data.instrument_selected||pair)}</Text></View><View><Text style={s.resultPairText}>{data.instrument_selected||pair}</Text><Text style={s.smallNote}>{data.timeframe||timeframe} · {data.timeframe_alignment||'single timeframe'}</Text>{data.analysis_method&&<Text style={s.smallNote}>{data.analysis_method}</Text>}</View></View><Text style={s.clarity}>{data.confidence||0}% CLARITY</Text></View>
     <View style={s.signalBox}><Text style={s.signalEyebrow}>TRADE DECISION</Text><Text style={[s.decision,{color}]}>{decision}</Text><Text style={s.bodyText} numberOfLines={3}>{data.tradeable_setup?data.setup||'A confirmed setup is available.':data.tradeability_reason||data.setup||'No clear setup is confirmed.'}</Text></View>
     <View style={s.levelGrid}><LevelCard title="ENTRY AREA" value={data.entry_low===data.entry_high?price(data.entry_low):`${price(data.entry_low)} – ${price(data.entry_high)}`}/><LevelCard title="STOP LOSS" value={price(data.stop_loss)} tone="red"/><LevelCard title="TAKE PROFIT 1" value={price(data.take_profit_1)} tone="green"/></View>
     <View style={s.rrBox}><Text style={s.label}>MODEL RISK / REWARD</Text><Text style={s.rrValue}>{price(data.risk_reward)}</Text></View>

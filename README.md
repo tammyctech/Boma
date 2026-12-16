@@ -1,10 +1,10 @@
 # Boma
 
-Boma's web and mobile apps provide live chart analysis for 12 forex pairs (EUR/USD, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CAD, USD/CHF, EUR/GBP, EUR/JPY, GBP/JPY, EUR/AUD, and AUD/JPY), gold (XAU/USD), silver (XAG/USD), and Bitcoin (BTC/USD and BTC/USDT). The apps use rule-based trend and price-action checks; chart-image upload has been removed from their interfaces. BTC/USDT uses Binance Spot. Forex, metals, and BTC/USD use BiQuote's indicative MT5 feed, which can differ from the user's broker.
+Boma's web and mobile apps provide live chart analysis for 12 forex pairs (EUR/USD, GBP/USD, USD/JPY, AUD/USD, NZD/USD, USD/CAD, USD/CHF, EUR/GBP, EUR/JPY, GBP/JPY, EUR/AUD, and AUD/JPY), gold (XAU/USD), silver (XAG/USD), and Bitcoin (BTC/USD and BTC/USDT). Live OHLC candles and timeframe context are interpreted by the configured OpenAI or OpenRouter model; Boma then checks quote agreement, timeframe conflicts, and proposed risk levels. Chart-image upload has been removed from the app interfaces. BTC/USDT uses Binance Spot. Forex, metals, and BTC/USD use BiQuote's indicative MT5 feed, which can differ from the user's broker.
 
 ## Run locally
 
-Requirements: Python 3.10 or newer. Live analysis does not require an AI provider key.
+Requirements: Python 3.10 or newer and an OpenAI or OpenRouter API key for live AI analysis.
 
 1. Copy `.env.example` to `.env` and configure the environment variables needed for your deployment.
 2. Start Boma from this directory:
@@ -23,13 +23,13 @@ The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for 
 
 1. Push this project to the `tammyctech/Boma` GitHub repository.
 2. In Vercel, import the repository and keep the project root as the Root Directory. Vercel serves the frontend and deploys the Python functions in `api/`.
-3. Configure the required market-data and account-storage variables in Vercel. Live app analysis does not require an AI provider key.
+3. Configure the AI provider, market-data, and account-storage variables in Vercel. Live analysis sends candle data to the selected AI provider, so its latency, availability, rate limits, and usage charges apply.
 4. Deploy the project.
 
 ## Features
 
 - Live candlesticks for supported pairs: BTC/USDT uses Binance Spot; forex pairs, XAU/USD, XAG/USD, and BTC/USD use BiQuote's indicative feed. Boma blocks feeds when the market is closed or the quote is stale.
-- Live analysis checks EMA trend, RSI, swing structure, and minimum risk-to-reward on 1m, 5m, 15m, 30m, 1H, 4H, and 1D candles.
+- Live analysis sends primary and higher-timeframe candles to the selected LLM, then validates its proposed direction and levels with quote consensus, timeframe checks, and a minimum 1:2 risk-to-reward check.
 - Pair, timeframe, and trade horizon selection (scalping, day, swing, or position).
 - Position sizing from balance, risk, stop distance, currency, and user-supplied pip value per standard lot; risk defaults to 1% and can be set up to 5% per trade.
 - On-device trade journal for saving plans and tracking outcomes.
