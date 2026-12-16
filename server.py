@@ -733,7 +733,7 @@ def analyze_live_with_llm(candles: list[dict], context: dict[str, list[dict]], i
             {"role": "user", "content": [{"type": "input_text", "text": json.dumps(market_input, separators=(",", ":"))}]},
         ],
         "text": {"format": {"type": "json_schema", "name": "boma_live_analysis", "strict": True, "schema": LIVE_LLM_SCHEMA}},
-        "max_output_tokens": 1400,
+        "max_output_tokens": 2400,
     }
     if provider == "openrouter":
         payload["reasoning"] = {"effort": "low"}
@@ -755,7 +755,14 @@ def analyze_live_with_llm(candles: list[dict], context: dict[str, list[dict]], i
     if not isinstance(api_response, dict):
         raise RuntimeError("The live AI provider returned an invalid response.")
     if api_response.get("status") == "incomplete":
-        raise RuntimeError("The live AI analysis did not complete. Retry shortly.")
+        reason = (api_response.get("incomplete_details") or {}).get("reason", "unknown")
+        if reason == "max_output_tokens":
+            raise RuntimeError("The live AI reached its response limit. Retry, or switch to a model with a larger output allowance.")
+        if reason == "reasoning_deadline_exceeded":
+            raise RuntimeError("The live AI reached its reasoning time limit. Retry or switch to a faster model.")
+        if reason == "content_filter":
+            raise RuntimeError("The live AI provider filtered this response. Try another model or pair.")
+        raise RuntimeError(f"The live AI response was incomplete ({reason}). Retry shortly.")
     try:
         parsed = json.loads(extract_response_text(api_response))
         if not isinstance(parsed, dict) or any(key not in parsed for key in LIVE_LLM_SCHEMA["required"]):
