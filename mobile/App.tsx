@@ -61,6 +61,19 @@ function tidyBase(url: string) { return url.trim().replace(/\/+$/, ''); }
 function initials(pair: string) { return pair === 'XAU/USD' ? 'Au' : pair === 'XAG/USD' ? 'Ag' : pair.split('/')[0].slice(0, 2); }
 function pairTitle(pair: string) { return pair === 'XAU/USD' ? 'GOLD / USD' : pair === 'XAG/USD' ? 'SILVER / USD' : pair.replace('/', ' / '); }
 function pairMarket(pair: string) { return pair.startsWith('BTC/') ? 'CRYPTO · Bitcoin market' : pair.startsWith('XAU/') ? 'METAL · Gold spot' : pair.startsWith('XAG/') ? 'METAL · Silver spot' : 'FOREX · Currency market'; }
+function priceDigits(pair: string) {
+  return pair.includes('JPY') ? 3 : !pair.includes('BTC') && !pair.includes('XAU') && !pair.includes('XAG') ? 5 : 2;
+}
+function formatMarketPrice(value: number, pair: string) {
+  const digits = priceDigits(pair);
+  return value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+function pipSizeFor(pair: string) {
+  if (pair === 'BTC/USDT') return 1;
+  if (pair.endsWith('/JPY')) return 0.01;
+  if (pair.startsWith('XAU/') || pair.startsWith('XAG/') || pair.startsWith('BTC/')) return 0.01;
+  return 0.0001;
+}
 function brokerSymbolFor(pair: string) { return `${pair.replaceAll('/', '').toUpperCase()}m`; }
 
 export default function App() {
@@ -98,7 +111,8 @@ export default function App() {
   const [accountMode, setAccountMode] = useState<'login'|'register'>('login');
   const [accountMessage, setAccountMessage] = useState('Sign in or create an account to pair your MetaTrader terminal.');
   const [pairedDevices, setPairedDevices] = useState<Array<{id:string;platform:'MT4'|'MT5';label:string}>>([]);
-  const [alertSettings, setAlertSettings] = useState({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading'});
+  const [alertSettings, setAlertSettings] = useState<{enabled:boolean;pairs:string[];timeframe:string;trading_style:string;push_registered?:boolean}>({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false});
+  const pushRegisteredThisDevice = useRef(false);
   const [alertBusy, setAlertBusy] = useState(false);
   const [alertMessage, setAlertMessage] = useState('Choose markets and enable notifications to receive signal alerts.');
   const [newDeviceToken, setNewDeviceToken] = useState('');
@@ -140,7 +154,14 @@ export default function App() {
         if (!active) return;
         if (!token) { setAccountRestoreDone(true); return; }
         setAccountToken(token);
-        if (cachedUser) setAccountUser(JSON.parse(cachedUser));
+        if (cachedUser) {
+          try {
+            const parsedUser = JSON.parse(cachedUser);
+            if (parsedUser?.id && parsedUser?.email) setAccountUser(parsedUser);
+          } catch {
+            await SecureStore.deleteItemAsync(AUTH_USER_KEY).catch(() => {});
+          }
+        }
         try {
           const response = await fetch(`${apiBase}/api/auth/me`, {headers:{Authorization:`Bearer ${token}`},cache:'no-store'});
           if (response.status === 401 || response.status === 403) {
@@ -185,29 +206,40 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [savedBase, savedJournal, savedPinValue] = await Promise.all([
-          AsyncStorage.getItem(API_KEY), AsyncStorage.getItem(JOURNAL_KEY), SecureStore.getItemAsync(APP_PIN_KEY),
+        const [savedBase, savedJournal] = await Promise.all([
+          AsyncStorage.getItem(API_KEY), AsyncStorage.getItem(JOURNAL_KEY),
         ]);
         const initialBase = tidyBase(savedBase || process.env.EXPO_PUBLIC_BOMA_API_URL || 'https://boma-mu.vercel.app');
         setApiBase(initialBase);
-        if (savedJournal) setJournal(JSON.parse(savedJournal));
+        if (savedJournal) {
+          try {
+            const parsedJournal = JSON.parse(savedJournal);
+            if (Array.isArray(parsedJournal)) setJournal(parsedJournal);
+          } catch {
+            await AsyncStorage.removeItem(JOURNAL_KEY).catch(() => {});
+          }
+        }
+      } catch {
+        setApiBase(tidyBase(process.env.EXPO_PUBLIC_BOMA_API_URL || 'https://boma-mu.vercel.app'));
+      }
+      try {
+        const savedPinValue = await SecureStore.getItemAsync(APP_PIN_KEY);
         savedPin.current = savedPinValue;
         setPinPhase(savedPinValue ? 'unlock' : 'create');
       } catch {
         setPinError('Secure code storage is unavailable. Try restarting the app.');
         setPinPhase('create');
+      } finally {
+        setReady(true);
       }
-      finally { setReady(true); }
     })();
   }, []);
 
   useEffect(() => {
-    let previous = AppState.currentState;
     const subscription = AppState.addEventListener('change', next => {
-      if (previous === 'active' && next !== 'active' && savedPin.current) {
+      if (next === 'background' && savedPin.current) {
         setPinDigits(''); setPinError(''); setPinPhase('unlock');
       }
-      previous = next;
     });
     return () => subscription.remove();
   }, []);
@@ -248,9 +280,17 @@ export default function App() {
     Alert.alert('Reset access code?', 'You will be signed out on this device and asked to sign in again.', [
       {text:'Cancel',style:'cancel'},
       {text:'Reset and sign out',style:'destructive',onPress:async()=>{
+        if (apiBase && accountToken) {
+          try { await fetch(`${apiBase}/api/auth/logout`,{method:'POST',headers:{Authorization:`Bearer ${accountToken}`}}); } catch {}
+        }
         try { await SecureStore.deleteItemAsync(APP_PIN_KEY); } catch {}
         try { await Promise.all([SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),SecureStore.deleteItemAsync(AUTH_USER_KEY)]); } catch {}
-        savedPin.current=null; setPinDigits(''); setFirstPin(''); setPinError(''); setAccountToken(''); setAccountUser(null); setAccountMode('login'); setAccountMessage('Sign in or create an account to pair your MetaTrader terminal.'); setPinPhase('ready');
+        savedPin.current=null; pushRegisteredThisDevice.current=false;
+        setPinDigits(''); setFirstPin(''); setPinError('');
+        setAccountToken(''); setAccountUser(null); setPairedDevices([]); setNewDeviceToken(''); setTicketDeviceId('');
+        setAlertSettings({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false});
+        setAccountMode('login'); setAccountMessage('Sign in or create an account to pair your MetaTrader terminal.');
+        setPinPhase('ready');
       }},
     ]);
   }
@@ -305,19 +345,25 @@ export default function App() {
     const highText = numericPrice(analysis.entry_high) || lowText;
     const low = lowText ? Number(lowText) : Number.NaN;
     const high = highText ? Number(highText) : Number.NaN;
-    const entry = Number.isFinite(low) && Number.isFinite(high) ? (low + high) / 2 : low;
+    const entry = Number.isFinite(low) && Number.isFinite(high) ? (low + high) / 2 : Number.isFinite(low) ? low : high;
     const targets = [analysis.take_profit_1, analysis.take_profit_2, analysis.take_profit_3];
-    const suggestedLots = pair === 'BTC/USDT' ? '0.01' : positionSize > 0 ? positionSize.toFixed(3) : '0.01';
-    setTicketPlatform('MT5'); setTicketPlatformOpen(false); setTicketOrderType('MARKET'); setTicketTargetChoice(1);
+    const firstTargetIndex = targets.findIndex(value => Boolean(numericPrice(value)));
+    const targetChoice = firstTargetIndex >= 0 ? firstTargetIndex + 1 : 1;
+    const suggestedLots = pair === 'BTC/USDT' ? '0.01' : positionSize > 0 ? positionSize.toFixed(2) : '0.01';
+    setTicketPlatform('MT5'); setTicketPlatformOpen(false); setTicketOrderType('MARKET'); setTicketTargetChoice(targetChoice);
     setTicketSymbol(brokerSymbolFor(analysis.instrument_selected || pair));
     setTicketLots(suggestedLots); setTicketEntry(Number.isFinite(entry) ? String(entry) : '');
-    setTicketStop(numericPrice(analysis.stop_loss)); setTicketTakeProfit(numericPrice(targets[0]));
+    setTicketStop(numericPrice(analysis.stop_loss)); setTicketTakeProfit(numericPrice(targets[targetChoice - 1]));
     setTicketDeviceId(''); setTicketConfirmed(false);
     setTicketStatus('Review every field. No order has been sent.');
     setTradeTicketOpen(true);
   }
   async function submitTradeTicket() {
     if (!analysis?.tradeable_setup || !apiBase || !accountToken || !ticketDeviceId || !ticketConfirmed || ticketSubmitting) return;
+    if (riskPercent < 0.01) {
+      setTicketStatus('Set your risk capital above 0.01% of your balance under Risk sizing before queueing a ticket.');
+      return;
+    }
     setTicketSubmitting(true); setTicketStatus('Sending the reviewed ticket to Boma…');
     try {
       const response = await fetch(`${apiBase}/api/trading/intents`, {
@@ -333,7 +379,7 @@ export default function App() {
       });
       const queued = await response.json();
       if (!response.ok) throw new Error(queued.error || 'Could not queue this MetaTrader ticket.');
-      setTicketStatus(`Ticket queued for ${ticketPlatform}, but the terminal has not picked it up yet. Check that the matching desktop EA is attached, Algo Trading is enabled, https://boma-mu.vercel.app is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.`);
+      setTicketStatus(`Ticket queued for ${ticketPlatform}, but the terminal has not picked it up yet. Check that the matching desktop EA is attached, Algo Trading is enabled, ${apiBase} is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.`);
       for (let attempt = 0; attempt < 48; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 2500));
         const statusResponse = await fetch(`${apiBase}/api/trading/status?id=${encodeURIComponent(queued.id)}`, {
@@ -357,8 +403,11 @@ export default function App() {
   }
   async function accountRequest() {
     if (!apiBase) { setAccountMessage('Boma is unavailable right now. Check your internet connection and try again.'); return; }
+    const email = accountEmail.trim();
+    if (!email || !email.includes('@')) { setAccountMessage('Enter a valid email address.'); return; }
+    if (accountPassword.length < 10) { setAccountMessage('Password must be at least 10 characters.'); return; }
     try {
-      const response = await fetch(`${apiBase}/api/auth/${accountMode==='register'?'register':'login'}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:accountEmail,password:accountPassword})});
+      const response = await fetch(`${apiBase}/api/auth/${accountMode==='register'?'register':'login'}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:accountPassword})});
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not sign in.');
       const devicesResponse = await fetch(`${apiBase}/api/trading/devices`, {headers:{Authorization:`Bearer ${payload.token}`}});
@@ -397,13 +446,16 @@ export default function App() {
     const response = await fetch(`${apiBase}/api/alerts/push-token`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({token})});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not register this phone for alerts.');
+    pushRegisteredThisDevice.current = true;
   }
   async function saveMarketAlerts(enabled: boolean) {
     if (!apiBase || !accountToken || alertBusy) return;
-    setAlertBusy(true); setAlertMessage(enabled?'Requesting push permission…':'Turning off market alerts…');
+    if (enabled && alertSettings.pairs.length === 0) { setAlertMessage('Select at least one market before enabling alerts.'); return; }
+    if (alertSettings.pairs.length > 6) { setAlertMessage('Choose up to six markets for alerts.'); return; }
+    setAlertBusy(true); setAlertMessage(enabled ? (alertSettings.enabled && pushRegisteredThisDevice.current ? 'Saving alert settings…' : 'Requesting push permission…') : 'Turning off market alerts…');
     try {
-      if (enabled) await registerPushDevice();
-      const response = await fetch(`${apiBase}/api/alerts/settings`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({...alertSettings,enabled})});
+      if (enabled && (!alertSettings.push_registered || !pushRegisteredThisDevice.current)) await registerPushDevice();
+      const response = await fetch(`${apiBase}/api/alerts/settings`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({enabled,pairs:alertSettings.pairs,timeframe:alertSettings.timeframe,trading_style:alertSettings.trading_style})});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not save market alerts.');
       setAlertSettings(data); setAlertMessage(enabled?'Alerts are on. Boma checks these markets every three minutes and alerts on a new qualifying setup.':'Market alerts are off.');
@@ -431,10 +483,18 @@ export default function App() {
   async function signOutAccount() {
     try { if (apiBase && accountToken) await fetch(`${apiBase}/api/auth/logout`,{method:'POST',headers:{Authorization:`Bearer ${accountToken}`}}); } catch {}
     try { await Promise.all([SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),SecureStore.deleteItemAsync(AUTH_USER_KEY)]); } catch {}
-    setAccountToken(''); setAccountUser(null); setPairedDevices([]); setNewDeviceToken(''); setAccountMessage('Sign in or create an account to continue.'); setAccountMode('login');
+    pushRegisteredThisDevice.current = false;
+    setAccountToken(''); setAccountUser(null); setPairedDevices([]); setNewDeviceToken(''); setTicketDeviceId('');
+    setAlertSettings({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false});
+    setAlertMessage('Choose markets and enable notifications to receive signal alerts.');
+    setAccountMessage('Sign in or create an account to continue.'); setAccountMode('login');
   }
   async function analyze() {
     if (!apiBase) { Alert.alert('Boma is unavailable', 'Check your internet connection and try again.'); return; }
+    if (riskPercent < 0.01) {
+      Alert.alert('Invalid risk amount', 'Open Risk sizing and enter a balance and max loss amount of at least 0.01% of your balance.');
+      return;
+    }
     setLoading(true); setAnalysis(null); setAnalysisSheetOpen(true); setTradeTicketOpen(false);
     try {
       const response = await fetch(`${apiBase}/api/analyze/live`, {
@@ -448,7 +508,11 @@ export default function App() {
       if (result.latest_price && result.stop_loss) {
         const current = Number(result.latest_price);
         const stop = Number(String(result.stop_loss).replaceAll(',', '').match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
-        if (Number.isFinite(stop) && current > 0) setStopDistance((Math.abs(current - stop) / (pair === 'BTC/USDT' ? 1 : 0.0001)).toFixed(pair === 'BTC/USDT' ? 2 : 1));
+        if (Number.isFinite(stop) && current > 0) {
+          const targetPair = result.instrument_selected || pair;
+          const pipSize = pipSizeFor(targetPair);
+          setStopDistance((Math.abs(current - stop) / pipSize).toFixed(targetPair === 'BTC/USDT' ? 2 : 1));
+        }
       }
     } catch (error) {
       setAnalysisSheetOpen(false);
@@ -541,7 +605,7 @@ export default function App() {
 
           <Card style={s.inputCard}>
             <Label>01 · LIVE MARKET</Label>
-              <View style={s.liveHead}><View><Text style={s.liveTag}>●  LIVE MARKET DATA</Text><Text style={s.livePrice}>{candles.length ? money(candles[candles.length-1].close, pair.includes('USDT') ? 'USD' : 'USD') : '—'}</Text></View><Text style={s.feedText}>{source || 'Market feed'}</Text></View>
+              <View style={s.liveHead}><View><Text style={s.liveTag}>●  LIVE MARKET DATA</Text><Text style={s.livePrice}>{candles.length ? `${pair} ${formatMarketPrice(candles[candles.length-1].close, pair)}` : '—'}</Text></View><Text style={s.feedText}>{source || 'Market feed'}</Text></View>
               <MiniChart candles={candles} pair={pair} timeframe={timeframe}/>
               <Text style={s.smallNote}>{candles.length ? 'Candles can still be forming · swipe down to refresh' : marketBusy ? 'Loading candles…' : 'Pull down to load live candles'}</Text>
             <Label style={{marginTop:18}}>TRADING PAIR</Label>
@@ -574,12 +638,12 @@ export default function App() {
         </>}
 
         {tab === 'Account' && <>
-          <Text style={s.eyebrowText}>BOMA  /  YOUR WORKSPACE</Text><Text style={s.pageTitle}>{accountUser?'Your account':'Sign in'}</Text><Text style={s.heroSub}>Manage your account and paired MetaTrader terminals.</Text>
+          <Text style={s.eyebrowText}>BOMA  /  YOUR WORKSPACE</Text><Text style={s.pageTitle}>Your account</Text><Text style={s.heroSub}>Manage your account and paired MetaTrader terminals.</Text>
           <Card style={s.sectionCard}><Label>ACCOUNT ACCESS</Label><Text style={[s.smallNote,{marginTop:8,marginBottom:12}]}>{accountMessage}</Text>
             <><Text style={s.accountEmailText}>{accountUser.email}</Text><Label style={{marginTop:18}}>PAIR A TERMINAL</Label><ChoiceRow values={['MT5','MT4']} value={ticketPlatform} onChange={value=>setTicketPlatform(value as 'MT4'|'MT5')} compact/><Button onPress={pairTerminal} style={{marginTop:12}}>Pair {ticketPlatform}</Button>{newDeviceToken!==''&&<><Text style={[s.smallNote,{marginTop:12}]}>Copy this token into the matching MetaTrader EA DeviceToken input. It is shown once.</Text><Text selectable style={s.deviceTokenText}>{newDeviceToken}</Text></>}{pairedDevices.map(device=><View key={device.id} style={s.pairedDeviceRow}><Text style={s.ticketTerminalValue}>{device.label} · {device.platform}</Text><Pressable onPress={()=>Alert.alert('Revoke terminal?', 'It will stop receiving your tickets.', [{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:()=>revokeTerminal(device.id).catch(error=>setAccountMessage(error.message))}])}><Text style={s.revokeText}>Revoke</Text></Pressable></View>)}<Pressable onPress={signOutAccount} style={s.checkButton}><Text style={s.checkButtonText}>Sign out</Text></Pressable></>
           </Card>
           <Card style={s.sectionCard}><Label>MARKET ALERTS</Label><Text style={[s.smallNote,{marginTop:8}]}>Boma checks your selected markets every three minutes. Push alerts are sent only when a new rule-based BUY or SELL setup qualifies.</Text>
-            <Label style={{marginTop:18}}>MARKETS · SELECT UP TO SIX</Label><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8}}>{PAIRS.map(market=>{const selected=alertSettings.pairs.includes(market);return <Pressable key={market} onPress={()=>setAlertSettings(current=>({...current,pairs:selected?current.pairs.filter(value=>value!==market):[...current.pairs,market]}))} accessibilityRole="checkbox" accessibilityState={{checked:selected}} style={[s.choice,selected&&s.choiceSelected]}><Text style={[s.choiceText,selected&&s.choiceTextSelected]}>{market}</Text></Pressable>;})}</View>
+            <Label style={{marginTop:18}}>MARKETS · SELECT UP TO SIX</Label><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8}}>{PAIRS.map(market=>{const selected=alertSettings.pairs.includes(market);return <Pressable key={market} onPress={()=>{if(!selected&&alertSettings.pairs.length>=6){setAlertMessage('You can select up to six markets for alerts.');return;}setAlertSettings(current=>({...current,pairs:selected?current.pairs.filter(value=>value!==market):[...current.pairs,market]}));}} accessibilityRole="checkbox" accessibilityState={{checked:selected}} style={[s.choice,selected&&s.choiceSelected]}><Text style={[s.choiceText,selected&&s.choiceTextSelected]}>{market}</Text></Pressable>;})}</View>
             <Label style={{marginTop:18}}>TIMEFRAME</Label><ChoiceRow values={ALERT_FRAMES[alertSettings.trading_style]||ALERT_FRAMES['Day trading']} value={alertSettings.timeframe} onChange={value=>setAlertSettings(current=>({...current,timeframe:value}))}/>
             <Label style={{marginTop:16}}>TRADING STYLE</Label><ChoiceRow values={HORIZONS} value={alertSettings.trading_style} onChange={value=>setAlertSettings(current=>({...current,trading_style:value,timeframe:(ALERT_FRAMES[value]||[]).includes(current.timeframe)?current.timeframe:ALERT_FRAMES[value][0]}))}/>
             <Text style={[s.smallNote,{marginTop:10}]} accessibilityLiveRegion="polite">{alertMessage}</Text><Button disabled={alertBusy} onPress={()=>saveMarketAlerts(true)} style={{marginTop:12}}>{alertBusy?'Updating alerts…':alertSettings.enabled?'Save alert settings':'Enable push alerts'}</Button>{alertSettings.enabled&&<Pressable disabled={alertBusy} onPress={()=>saveMarketAlerts(false)} style={s.checkButton}><Text style={s.checkButtonText}>Turn off alerts</Text></Pressable>}
@@ -662,17 +726,18 @@ function ConnectionGuideModal({visible,onClose,apiBase}:{visible:boolean;onClose
   const [platform,setPlatform]=useState<'MT4'|'MT5'>('MT5');
   const extension=platform==='MT5'?'mq5':'mq4';
   const terminalFolder=platform==='MT5'?'MQL5':'MQL4';
+  const baseUrl=apiBase||'https://boma-mu.vercel.app';
   return <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
     <View style={s.modalShade}><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close MetaTrader connection guide"/><View style={s.connectionGuideSheet}>
       <View style={s.sheetGrip}/><View style={s.sheetHeader}><View><Label>TERMINAL SETUP</Label><Text style={s.sheetTitle}>Connect MetaTrader</Text></View><Pressable onPress={onClose} style={s.closeButton} accessibilityLabel="Close guide"><Text style={s.closeText}>×</Text></Pressable></View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.connectionGuideContent}>
         <ChoiceRow values={['MT5','MT4']} value={platform} onChange={value=>setPlatform(value as 'MT4'|'MT5')} compact/>
-        <Pressable onPress={()=>Linking.openURL(`${apiBase||'https://boma-mu.vercel.app'}/metatrader/BomaBridge${platform}.${extension}`)} style={s.guideDownload}><Text style={s.guideDownloadText}>Download {platform} bridge · .{extension}</Text><Text style={s.pairSelectChevron}>↗</Text></Pressable>
+        <Pressable onPress={()=>Linking.openURL(`${baseUrl}/metatrader/BomaBridge${platform}.${extension}`)} style={s.guideDownload}><Text style={s.guideDownloadText}>Download {platform} bridge · .{extension}</Text><Text style={s.pairSelectChevron}>↗</Text></Pressable>
         <Text style={s.guideIntro}>Use the desktop terminal for the platform you pair. Boma creates a private DeviceToken for each terminal.</Text>
         <GuideStep number="1" title="Pair your terminal in Boma" body={`Sign in, open Account, choose ${platform}, tap Pair ${platform}, and copy the one-time DeviceToken.`}/>
         <GuideStep number="2" title="Install and compile the bridge" body={`In ${platform}, open File → Open Data Folder → ${terminalFolder} → Experts. Put the downloaded file there. Open MetaEditor from Tools, open BomaBridge${platform}.${extension}, and click Compile.`}/>
-        <GuideStep number="3" title="Allow Boma in MetaTrader" body="Open Tools → Options → Expert Advisors. Enable automated trading and allow WebRequest for https://boma-mu.vercel.app."/>
-        <GuideStep number="4" title="Attach and pair the EA" body={`From View → Navigator → Expert Advisors, attach BomaBridge${platform} to a chart. In Inputs, enter the DeviceToken you copied. Keep BomaApiRoot set to https://boma-mu.vercel.app.`}/>
+        <GuideStep number="3" title="Allow Boma in MetaTrader" body={`Open Tools → Options → Expert Advisors. Enable automated trading and allow WebRequest for ${baseUrl}.`}/>
+        <GuideStep number="4" title="Attach and pair the EA" body={`From View → Navigator → Expert Advisors, attach BomaBridge${platform} to a chart. In Inputs, enter the DeviceToken you copied. Keep BomaApiRoot set to ${baseUrl}.`}/>
         <GuideStep number="5" title="Confirm the connection" body={`Enable ${platform==='MT5'?'Algo Trading':'AutoTrading'}. In Toolbox → Experts, look for “Boma Bridge ${platform} ready”. Leave the desktop terminal open.`}/>
         <Text style={s.guideFootnote}>Start with a demo account. Verify each ticket in MetaTrader. Never share your DeviceToken.</Text>
       </ScrollView>
@@ -704,7 +769,7 @@ function MiniChart({candles,pair,timeframe}:{candles:Candle[];pair:string;timefr
   const padding = Math.max((rawHigh-rawLow)*.055, Math.abs(rawHigh)*.00001, .000001);
   const low = rawLow-padding, high = rawHigh+padding, span = high-low || 1;
   const volumeMax = Math.max(1, ...rows.map(c=>c.volume||0));
-  const digits = pair.includes('JPY') ? 3 : pair.includes('/') && !pair.includes('BTC') && !pair.includes('XAU') && !pair.includes('XAG') ? 5 : 2;
+  const digits = priceDigits(pair);
   const number = (value:number) => value.toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits});
   const y = (value:number) => Math.max(0,Math.min(78,((high-value)/span)*78));
   const latest = rows[rows.length-1];
@@ -723,7 +788,7 @@ function MiniChart({candles,pair,timeframe}:{candles:Candle[];pair:string;timefr
           const rising=c.close>=c.open;
           const bodyTop=y(Math.max(c.open,c.close));
           const bodyHeight=Math.max(.8,Math.min(78-bodyTop,(Math.abs(c.close-c.open)/span)*78));
-          const wickTop=y(c.high), wickHeight=Math.max(1.5,((c.high-c.low)/span)*100);
+          const wickTop=y(c.high), wickHeight=Math.max(1.2,Math.min(78-wickTop,((c.high-c.low)/span)*78));
           const bodyColor=rising?'#168858':'#C95750', wickColor=rising?'#126D47':'#A94440';
           const volumeHeight=Math.max(c.volume?2:0,((c.volume||0)/volumeMax)*100);
           return <View key={`${c.time||index}`} style={s.candleSlot}>
@@ -763,7 +828,6 @@ const s = StyleSheet.create({
   fieldWrap:{marginTop:13},fieldBox:{height:43,marginTop:7,paddingHorizontal:11,flexDirection:'row',alignItems:'center',borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:'#FAFBF9'},fieldInput:{flex:1,paddingVertical:0,color:C.ink,fontSize:14.7},fieldTrailing:{marginLeft:8,color:C.muted,fontSize:12.74},sectionCard:{marginTop:13},sizeResult:{marginTop:19,padding:14,borderWidth:1,borderColor:'#DDE7DB',borderRadius:7,backgroundColor:'#F4F8F2'},sizeKicker:{color:C.muted,fontSize:10.78,letterSpacing:.7},sizeValue:{marginTop:8,color:C.green,fontSize:24.5,fontWeight:'700'},riskAmount:{marginTop:10,paddingTop:12,flexDirection:'row',justifyContent:'space-between',borderTopWidth:1,borderTopColor:C.line},riskAmountText:{color:C.muted,fontSize:12.74},riskAmountValue:{color:C.ink,fontSize:13.72,fontWeight:'700'},
   journalSummary:{flexDirection:'row',gap:8,marginTop:4,marginBottom:11},summaryCell:{flex:1,padding:11,borderWidth:1,borderColor:C.line,borderRadius:7,backgroundColor:C.white},summaryValue:{marginTop:7,color:C.ink,fontSize:18.62,fontWeight:'700'},emptyJournal:{minHeight:170,alignItems:'center',justifyContent:'center',padding:24},emptyGlyph:{fontSize:23.52,color:C.greenText},emptyTitle:{marginTop:8,color:C.ink,fontSize:14.7,fontWeight:'600'},journalCard:{marginBottom:10},journalHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'flex-start'},journalPair:{fontSize:13.72,fontWeight:'700',color:C.ink},deleteGlyph:{fontSize:21.56,color:C.faint,lineHeight:22},journalDirection:{marginTop:13,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},journalResult:{paddingHorizontal:8,paddingVertical:4,borderRadius:10,backgroundColor:'#F2F4F0',color:C.muted,fontSize:10.78},journalLevels:{flexDirection:'row',gap:8,marginTop:11,paddingVertical:9,borderTopWidth:1,borderBottomWidth:1,borderColor:C.line},journalLevelValue:{marginTop:5,color:C.ink,fontSize:11.76,fontWeight:'600'},journalSetup:{marginTop:10,color:C.muted,fontSize:12.74,lineHeight:19},outcomeButton:{marginTop:10,alignSelf:'flex-start',paddingVertical:7,paddingHorizontal:9,borderWidth:1,borderColor:C.line,borderRadius:5},outcomeButtonText:{color:C.greenText,fontSize:11.76,fontWeight:'600'},outcomeMenu:{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8},outcomeOption:{paddingVertical:7,paddingHorizontal:9,borderRadius:5,backgroundColor:C.greenSoft},outcomeOptionText:{fontSize:11.76,color:C.green},journalInput:{minHeight:37,marginTop:6,paddingHorizontal:9,paddingVertical:8,borderWidth:1,borderColor:C.line,borderRadius:5,backgroundColor:C.card,color:C.ink,fontSize:12.74},notesInput:{minHeight:58,textAlignVertical:'top'},
   modalShade:{flex:1,justifyContent:'flex-end',backgroundColor:'#18221b77'},deviceTokenText:{marginTop:9,padding:10,borderRadius:7,backgroundColor:C.paper,color:C.ink,fontSize:12.74,lineHeight:20},pairedDeviceRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:8,borderBottomWidth:1,borderBottomColor:C.line},revokeText:{color:C.red,fontSize:12.74,fontWeight:'600'},sheetGrip:{width:38,height:4,alignSelf:'center',borderRadius:3,backgroundColor:'#D8DED6',marginBottom:18},sheetHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},sheetTitle:{marginTop:5,color:C.ink,fontSize:22.54,fontWeight:'600'},closeButton:{width:32,height:32,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:C.paper},closeText:{fontSize:21.56,color:C.muted,lineHeight:24},sheetCopy:{marginTop:10,marginBottom:4,color:C.muted,fontSize:13.72,lineHeight:21},checkButton:{alignItems:'center',paddingVertical:13},checkButtonText:{color:C.greenText,fontSize:12.74,fontWeight:'600'},
-  introPage:{flex:1,paddingHorizontal:23,paddingTop:NativeStatusBar.currentHeight||18,paddingBottom:Platform.OS==='ios'?30:18,backgroundColor:C.paper},introTop:{height:52,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},skipText:{color:C.muted,fontSize:13.72},introBody:{flex:1,justifyContent:'center',paddingBottom:10},introIllustration:{height:220,justifyContent:'center',marginBottom:25,padding:13,borderWidth:1,borderColor:C.line,borderRadius:10,backgroundColor:C.white},introKicker:{color:C.greenText,fontSize:10.78,fontWeight:'700',letterSpacing:1},introTitle:{marginTop:12,color:C.ink,fontSize:33.32,lineHeight:39,fontWeight:'600',letterSpacing:-1.4},introCopy:{marginTop:12,maxWidth:360,color:C.muted,fontSize:14.7,lineHeight:21},introFooter:{minHeight:52,paddingTop:12,flexDirection:'row',alignItems:'center',borderTopWidth:1,borderTopColor:C.line},introDots:{flexDirection:'row',alignItems:'center',gap:6},introDot:{width:7,height:7,borderRadius:4,backgroundColor:'#D9DFD6'},introDotOn:{width:21,backgroundColor:'#698664'},introCount:{marginLeft:'auto',marginRight:13,color:C.muted,fontSize:11.76},introNav:{flexDirection:'row',alignItems:'center',gap:10},backIntro:{padding:8},backIntroText:{color:C.muted,fontSize:12.74},methodIllustration:{gap:12,paddingHorizontal:20},methodOption:{width:185,padding:11,borderWidth:1,borderColor:C.line,borderRadius:6,backgroundColor:C.card,color:C.muted,fontSize:13.72},introLevels:{gap:10,padding:13},levelLine:{padding:12,borderWidth:1,borderColor:C.line,borderRadius:6,color:C.muted,fontSize:10.78,fontWeight:'600',letterSpacing:.6},levelValue:{color:C.ink,fontSize:12.74,fontWeight:'500',letterSpacing:0},
   pairSelectTrigger:{minHeight:58,marginTop:8,paddingHorizontal:9,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderWidth:1,borderColor:C.line,borderRadius:7,backgroundColor:'#FAFBF9'},horizonSelectTrigger:{minHeight:48,marginTop:8,paddingHorizontal:12,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderWidth:1,borderColor:C.line,borderRadius:7,backgroundColor:'#FAFBF9'},horizonSelectText:{color:C.ink,fontSize:13.72,fontWeight:'600'},horizonPlaceholder:{color:C.muted,fontWeight:'400'},pairSelectLeading:{flexDirection:'row',alignItems:'center',gap:10},pairSelectIcon:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:C.greenSoft},pairSelectIconText:{color:C.greenText,fontSize:13.72,fontWeight:'700'},pairSelectName:{color:C.ink,fontSize:13.72,fontWeight:'600'},pairSelectMarket:{marginTop:3,color:C.muted,fontSize:11.76},pairSelectChevron:{paddingHorizontal:7,color:C.muted,fontSize:16.66},
   pairPickerSheet:{maxHeight:'82%',paddingHorizontal:20,paddingTop:10,paddingBottom:Platform.OS==='ios'?32:20,borderTopLeftRadius:19,borderTopRightRadius:19,backgroundColor:C.white},pairPickerList:{flexShrink:1,marginTop:12},pairOption:{minHeight:65,flexDirection:'row',alignItems:'center',gap:10,paddingVertical:8,borderBottomWidth:1,borderBottomColor:C.line},pairOptionSelected:{backgroundColor:'#F8FAF7'},pairOptionIcon:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:C.greenSoft},pairOptionIconText:{color:C.greenText,fontSize:13.72,fontWeight:'700'},pairOptionCopy:{flex:1},pairOptionName:{color:C.ink,fontSize:13.72,fontWeight:'600'},pairOptionMarket:{marginTop:3,color:C.muted,fontSize:11.76},pairOptionType:{color:C.faint,fontSize:10.78,fontWeight:'600',letterSpacing:.4},pairOptionCheck:{width:18,color:C.greenText,fontSize:14.7,fontWeight:'700',textAlign:'right'},horizonOptions:{marginTop:13},horizonOption:{minHeight:58,paddingHorizontal:6,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderBottomWidth:1,borderBottomColor:C.line},horizonOptionSelected:{backgroundColor:'#F8FAF7'},horizonOptionText:{color:C.ink,fontSize:14.7,lineHeight:21,fontWeight:'600',letterSpacing:-.15},
   loadingLockup:{alignItems:'center'},loadingMark:{width:40,height:40,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:C.darkGreen},loadingMarkText:{color:'#F5F5EF',fontSize:23.52,fontWeight:'600'},loadingBrand:{marginTop:9,color:C.ink,fontSize:21.56,fontWeight:'800',letterSpacing:-1},loadingText:{marginTop:23,color:C.muted,fontSize:12.74},loadingTrack:{width:88,height:2,overflow:'hidden',marginTop:10,backgroundColor:'#DFE5DC'},loadingBar:{width:35,height:2,backgroundColor:C.green},

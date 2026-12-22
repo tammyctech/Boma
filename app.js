@@ -128,12 +128,25 @@ mobilePinKeypad?.addEventListener('click', event => {
   updateMobilePinDisplay();
   if (mobilePinDigits.length === 6) submitMobilePin();
 });
-mobilePinForgot?.addEventListener('click', () => {
+mobilePinForgot?.addEventListener('click', async () => {
   if (!window.confirm('Reset the app code and sign in to Boma again on this device?')) return;
+  try { await fetch('/api/auth/logout', { method: 'POST', headers: accountHeaders() }); } catch {}
   localStorage.removeItem(MOBILE_PIN_KEY);
-  localStorage.removeItem('boma.auth.token');
-  sessionStorage.removeItem('boma.auth.token');
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  sessionStorage.removeItem(AUTH_TOKEN_KEY);
   mobilePinRecord = null; signedInUser = null; pairedDevices = []; accountMode = 'login';
+  marketAlertSettings = {enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false};
+  const pairStatus = document.querySelector('#pair-status');
+  const alertStatus = document.querySelector('#alert-status');
+  const accountStatus = document.querySelector('#account-status');
+  const accountPassword = document.querySelector('#account-password');
+  if (pairStatus) pairStatus.textContent = 'Paired terminals are private to this account.';
+  if (alertStatus) alertStatus.textContent = 'Choose markets to monitor.';
+  if (accountStatus) accountStatus.textContent = 'Create an account or sign in.';
+  if (accountPassword) accountPassword.value = '';
+  tradeModal?.classList.add('hidden');
+  journalModal?.classList.add('hidden');
+  riskModal?.classList.add('hidden');
   renderAccount();
   document.querySelector('#account-switch').textContent = 'Create an account';
   leaveMobileLock();
@@ -199,6 +212,15 @@ function renderMarketAlertSettings() {
   const options = document.querySelector('#alert-pair-options');
   if (!options) return;
   options.innerHTML = [...pairSelect.options].filter(option => option.value).map(option => `<label><input type="checkbox" value="${escapeHtml(option.value)}" ${marketAlertSettings.pairs.includes(option.value)?'checked':''}>${escapeHtml(option.value)}</label>`).join('');
+  options.querySelectorAll('input[type="checkbox"]').forEach(input => {
+    input.addEventListener('change', () => {
+      const checked = options.querySelectorAll('input:checked');
+      if (input.checked && checked.length > 6) {
+        input.checked = false;
+        document.querySelector('#alert-status').textContent = 'You can select up to six markets for alerts.';
+      }
+    });
+  });
   const timeframe = document.querySelector('#alert-timeframe');
   const style = document.querySelector('#alert-style');
   style.value = marketAlertSettings.trading_style;
@@ -227,8 +249,16 @@ async function loadMarketAlertSettings() {
 
 async function saveMarketAlertSettings(enabled) {
   const pairs = [...document.querySelectorAll('#alert-pair-options input:checked')].map(input => input.value);
-  const settings = {enabled,pairs,timeframe:document.querySelector('#alert-timeframe').value,trading_style:document.querySelector('#alert-style').value};
   const status = document.querySelector('#alert-status');
+  if (pairs.length > 6) {
+    status.textContent = 'You can select up to six markets for alerts.';
+    return;
+  }
+  if (enabled && !pairs.length) {
+    status.textContent = 'Select at least one market before enabling alerts.';
+    return;
+  }
+  const settings = {enabled,pairs,timeframe:document.querySelector('#alert-timeframe').value,trading_style:document.querySelector('#alert-style').value};
   status.textContent = 'Saving alert settings…';
   try {
     const response = await fetch('/api/alerts/settings', {method:'POST',headers:accountHeaders({'Content-Type':'application/json'}),body:JSON.stringify(settings)});
@@ -273,15 +303,20 @@ async function restoreAccount() {
   }
   try {
     const response = await fetch('/api/auth/me', { headers: accountHeaders(), cache: 'no-store' });
-    if (!response.ok) throw new Error('Session expired');
-    signedInUser = (await response.json()).user;
-    await loadPairedDevices();
-    accountModal.classList.add('hidden');
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      signedInUser = null;
+      accountModal.classList.remove('hidden');
+    } else if (response.ok) {
+      signedInUser = (await response.json()).user;
+      await loadPairedDevices();
+      accountModal.classList.add('hidden');
+    } else {
+      showToast('Could not verify your session right now. Please try again shortly.');
+    }
   } catch {
-    localStorage.removeItem(AUTH_TOKEN_KEY);
-    sessionStorage.removeItem(AUTH_TOKEN_KEY);
-    signedInUser = null;
-    accountModal.classList.remove('hidden');
+    showToast('Unable to reach Boma to verify your session. Your sign-in is still saved.');
   }
   renderAccount();
 }
@@ -484,7 +519,7 @@ document.querySelector('#horizon-option-list').addEventListener('click', event =
     'Position trading': ['4H', '1D'],
   }[select.value];
   if (!supported.includes(timeframeSelect.value)) {
-    timeframeSelect.value = select.value === 'Scalping' ? '1m' : select.value === 'Position trading' ? '4H' : select.value === 'Swing trading' ? '1H' : '1H';
+    timeframeSelect.value = select.value === 'Scalping' ? '1m' : select.value === 'Position trading' ? '4H' : '1H';
     timeframeSelect.dispatchEvent(new Event('change', {bubbles:true}));
   }
   select.dispatchEvent(new Event('change', {bubbles:true}));
@@ -615,9 +650,11 @@ function connectLiveStream(timeframe) {
       if (!candle) return;
       const next = {time: Math.floor(candle.t / 1000), open: Number(candle.o), high: Number(candle.h), low: Number(candle.l), close: Number(candle.c), volume: Number(candle.v), closed: Boolean(candle.x)};
       const last = liveCandles[liveCandles.length - 1];
+      const wasBelowMin = liveCandles.length < 60;
       if (last?.time === next.time) liveCandles[liveCandles.length - 1] = next;
       else if (!last || next.time > last.time) liveCandles.push(next);
       drawLiveChart();
+      if (wasBelowMin && liveCandles.length >= 60) updateChartControls();
     } catch {
       document.querySelector('#live-feed-status').textContent = 'Received an unreadable market update; reconnecting…';
     }
@@ -732,7 +769,7 @@ function setText(selector, value, fallback = '—') {
 function renderAnalysis(data) {
   closeMobileAnalysisProgress();
   currentAnalysis = data;
-  const symbol = { 'EUR/USD': '€', 'GBP/USD': '£', 'USD/JPY': '¥', 'XAU/USD': 'Au', 'BTC/USD': '₿', 'BTC/USDT': '₿' }[data.instrument_selected] || '•';
+  const symbol = pairDetails[data.instrument_selected]?.icon || '•';
   setText('#pair-symbol', symbol);
   setText('#result-pair', data.instrument_selected.replace('/', ' / '));
   const selectedTimeframes = data.timeframes || [data.timeframe];
@@ -771,13 +808,14 @@ function renderAnalysis(data) {
   setText('#third-target', `Target 3 · ${data.take_profit_3 || 'Not justified'}`);
   setText('#risk-reward', data.risk_reward);
   if (data.tradeable_setup) {
-    const entryLow = Number(String(data.entry_low).replaceAll(',', ''));
-    const entryHigh = Number(String(data.entry_high).replaceAll(',', ''));
-    const stop = Number(String(data.stop_loss).replaceAll(',', ''));
-    const stopGap = Math.abs((entryLow + entryHigh) / 2 - stop);
+    const entryLow = numericLevel(data.entry_low);
+    const entryHigh = numericLevel(data.entry_high);
+    const entryRef = Number.isFinite(entryLow) && Number.isFinite(entryHigh) ? (entryLow + entryHigh) / 2 : Number.isFinite(entryLow) ? entryLow : entryHigh;
+    const stop = numericLevel(data.stop_loss);
+    const stopGap = Math.abs(entryRef - stop);
     if (Number.isFinite(stopGap) && stopGap > 0) {
-      const pipSize = data.instrument_selected.endsWith('/JPY') ? 0.01 : data.instrument_selected in pairDetails && pairDetails[data.instrument_selected].market.startsWith('Forex') ? 0.0001 : 0.01;
-      document.querySelector('#stop-distance').value = (data.instrument_selected === 'BTC/USDT' ? stopGap : stopGap / pipSize).toFixed(data.instrument_selected === 'BTC/USDT' ? 2 : 1);
+      const pipSize = pipSizeFor(data.instrument_selected);
+      document.querySelector('#stop-distance').value = (stopGap / pipSize).toFixed(data.instrument_selected === 'BTC/USDT' ? 2 : 1);
       updateSizing();
     }
   }
@@ -802,6 +840,13 @@ function renderAnalysis(data) {
   openMobileAnalysisSheet();
 }
 
+function pipSizeFor(pair) {
+  if (pair === 'BTC/USDT') return 1;
+  if (String(pair).endsWith('/JPY')) return 0.01;
+  if (pair in pairDetails && pairDetails[pair].market.startsWith('Forex')) return 0.0001;
+  return 0.01;
+}
+
 function numericLevel(value) {
   return Number(String(value ?? '').replaceAll(',', '').match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)/)?.[0]);
 }
@@ -823,29 +868,39 @@ function openTradeTicket() {
   const data = currentAnalysis;
   const entryLow = numericLevel(data.entry_low);
   const entryHigh = numericLevel(data.entry_high);
-  const entry = (entryLow + entryHigh) / 2;
+  const entry = Number.isFinite(entryLow) && Number.isFinite(entryHigh) ? (entryLow + entryHigh) / 2 : Number.isFinite(entryLow) ? entryLow : entryHigh;
   const symbol = brokerSymbolFor(data.instrument_selected);
+  const savedPlatform = sessionStorage.getItem('boma.tradePlatform') || 'MT5';
+  document.querySelector('#trade-platform').value = savedPlatform;
   renderAccount();
-  document.querySelector('#trade-platform').value = sessionStorage.getItem('boma.tradePlatform') || 'MT5';
   document.querySelector('#trade-order-type').value = 'MARKET';
   document.querySelector('#trade-symbol').value = symbol;
-  document.querySelector('#trade-entry').value = entry;
-  document.querySelector('#trade-stop').value = numericLevel(data.stop_loss);
+  document.querySelector('#trade-entry').value = Number.isFinite(entry) ? entry : '';
+  const stopValue = numericLevel(data.stop_loss);
+  document.querySelector('#trade-stop').value = Number.isFinite(stopValue) ? stopValue : '';
   const sizeText = document.querySelector('#lot-size').textContent;
   const size = numericLevel(sizeText);
-  document.querySelector('#trade-lots').value = data.instrument_selected === 'BTC/USDT' || !Number.isFinite(size) || size <= 0 ? '0.01' : size.toFixed(3);
+  document.querySelector('#trade-lots').value = data.instrument_selected === 'BTC/USDT' || !Number.isFinite(size) || size <= 0 ? '0.01' : size.toFixed(2);
   const targets = [data.take_profit_1, data.take_profit_2, data.take_profit_3];
   const targetSelect = document.querySelector('#trade-target');
-  [...targetSelect.options].forEach((option, index) => { option.disabled = !Number.isFinite(numericLevel(targets[index])); });
-  targetSelect.value = '1';
-  document.querySelector('#trade-take-profit').value = numericLevel(targets[0]);
+  let firstEnabledIndex = -1;
+  [...targetSelect.options].forEach((option, index) => {
+    const valid = Number.isFinite(numericLevel(targets[index]));
+    option.disabled = !valid;
+    if (valid && firstEnabledIndex === -1) firstEnabledIndex = index;
+  });
+  const chosenIndex = firstEnabledIndex >= 0 ? firstEnabledIndex : 0;
+  targetSelect.value = String(chosenIndex + 1);
+  const chosenTarget = numericLevel(targets[chosenIndex]);
+  document.querySelector('#trade-take-profit').value = Number.isFinite(chosenTarget) ? chosenTarget : '';
   document.querySelector('#trade-live-confirm').checked = false;
   document.querySelector('#trade-data-note').textContent = data.data_source
     ? `Analysis source: ${data.data_source}. Verify its quote and the exact symbol on your Exness terminal; broker prices, spreads, and fills can differ.`
     : 'Confirm the latest quote, symbol, and levels in MetaTrader before sending.';
   document.querySelector('#trade-status').textContent = 'Review all fields. No order has been sent.';
   const platform = document.querySelector('#trade-platform').value;
-  document.querySelector('#trade-confirm-button').disabled = false;
+  const hasPairedDevice = pairedDevices.some(device => device.platform === platform);
+  document.querySelector('#trade-confirm-button').disabled = !hasPairedDevice;
   document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${platform}`;
   tradeModal.classList.remove('hidden');
   if (!signedInUser) {
@@ -874,7 +929,7 @@ async function waitForTradeResult(ticketId) {
         statusNode.textContent = `Terminal rejected the order: ${payload.message || 'review the MetaTrader log.'}`;
         return;
       }
-      statusNode.textContent = 'Queued, but the terminal has not picked it up yet. Check that the matching MT4/MT5 EA is attached, Algo Trading is enabled, https://boma-mu.vercel.app is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.';
+      statusNode.textContent = `Queued, but the terminal has not picked it up yet. Check that the matching MT4/MT5 EA is attached, Algo Trading is enabled, ${window.location.origin} is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.`;
     } catch (error) {
       statusNode.textContent = error.message || 'Order is queued; status check failed.';
       return;
@@ -885,13 +940,17 @@ async function waitForTradeResult(ticketId) {
 
 document.querySelector('#trade-button').addEventListener('click', openTradeTicket);
 document.querySelector('#trade-platform').addEventListener('change', () => {
-  document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${document.querySelector('#trade-platform').value}`;
+  const platform = document.querySelector('#trade-platform').value;
+  sessionStorage.setItem('boma.tradePlatform', platform);
+  document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${platform}`;
+  document.querySelector('#trade-confirm-button').disabled = !pairedDevices.some(device => device.platform === platform);
   renderAccount();
 });
 document.querySelector('#trade-target').addEventListener('change', () => {
   const index = Number(document.querySelector('#trade-target').value) - 1;
   const targets = [currentAnalysis?.take_profit_1, currentAnalysis?.take_profit_2, currentAnalysis?.take_profit_3];
-  document.querySelector('#trade-take-profit').value = numericLevel(targets[index]);
+  const value = numericLevel(targets[index]);
+  document.querySelector('#trade-take-profit').value = Number.isFinite(value) ? value : '';
 });
 function closeTradeModal() {
   tradeModal.classList.add('hidden');
@@ -905,11 +964,17 @@ document.querySelector('#trade-form').addEventListener('submit', async event => 
     showToast('Sign in to your Boma account before sending a ticket.');
     return;
   }
+  const statusNode = document.querySelector('#trade-status');
+  const riskPercent = selectedRiskPercent();
+  if (riskPercent < 0.01) {
+    statusNode.textContent = 'Set a balance and max loss amount of at least 0.01% in Risk sizing before sending a ticket.';
+    return;
+  }
   const platform = document.querySelector('#trade-platform').value;
+  sessionStorage.setItem('boma.tradePlatform', platform);
   const submitButton = document.querySelector('#trade-confirm-button');
   submitButton.disabled = true;
   submitButton.textContent = 'Queueing ticket…';
-  const statusNode = document.querySelector('#trade-status');
   statusNode.textContent = 'Sending the reviewed ticket to Boma…';
   try {
     const response = await fetch('/api/trading/intents', {
@@ -919,7 +984,7 @@ document.querySelector('#trade-form').addEventListener('submit', async event => 
         order_type: document.querySelector('#trade-order-type').value, broker_symbol: document.querySelector('#trade-symbol').value.trim(),
         entry: document.querySelector('#trade-entry').value, stop_loss: document.querySelector('#trade-stop').value,
         take_profit: document.querySelector('#trade-take-profit').value, lots: document.querySelector('#trade-lots').value,
-        balance: document.querySelector('#balance').value, risk_percent: selectedRiskPercent(),
+        balance: document.querySelector('#balance').value, risk_percent: riskPercent,
       }),
     });
     const payload = await response.json();
@@ -1012,15 +1077,25 @@ document.querySelector('#account-logout').addEventListener('click', async () => 
   sessionStorage.removeItem(AUTH_TOKEN_KEY);
   signedInUser = null;
   pairedDevices = [];
+  marketAlertSettings = {enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false};
   accountMode = 'login';
+  document.querySelector('#pair-status').textContent = 'Paired terminals are private to this account.';
+  document.querySelector('#alert-status').textContent = 'Choose markets to monitor.';
+  document.querySelector('#account-status').textContent = 'Create an account or sign in.';
+  document.querySelector('#account-password').value = '';
   renderAccount();
-  document.querySelector('#account-switch').textContent = 'Create account';
+  document.querySelector('#account-switch').textContent = 'Create an account';
   accountModal.classList.remove('hidden');
 });
 restoreAccount();
 
 analyzeButton.addEventListener('click', async () => {
   if (analysisPending || analyzeButton.disabled) return;
+  const riskPercent = selectedRiskPercent();
+  if (riskPercent < 0.01) {
+    showToast('Open Risk sizing and enter a balance and max loss amount of at least 0.01%.');
+    return;
+  }
   analysisPending = true;
   openMobileAnalysisProgress();
   updateChartControls();
@@ -1037,7 +1112,7 @@ analyzeButton.addEventListener('click', async () => {
         instrument: pairSelect.value, timeframe: document.querySelector('#live-timeframe').value,
         trading_style: document.querySelector('#trading-style').value,
         balance: document.querySelector('#balance').value, currency: document.querySelector('#currency').value,
-        risk_percent: selectedRiskPercent(), stop_distance: document.querySelector('#stop-distance').value,
+        risk_percent: riskPercent, stop_distance: document.querySelector('#stop-distance').value,
         pip_value: document.querySelector('#pip-value').value,
       }),
     });
@@ -1132,7 +1207,7 @@ document.querySelector('#save-plan').addEventListener('click', () => {
     stop: data.stop_loss,
     target: data.take_profit_1,
     riskReward: data.risk_reward,
-    currency: data.account.currency,
+    currency: data.account?.currency || document.querySelector('#currency').value,
     status: 'Planned',
     pnl: null,
     notes: '',
@@ -1192,8 +1267,8 @@ document.addEventListener('keydown', event => {
   if (horizonPickerModal && !horizonPickerModal.classList.contains('hidden')) {
     if (event.key === 'Escape') closeHorizonPicker();
     if (event.key === 'Tab') {
-      const focusable = [...horizonPickerModal.querySelectorAll('button:not(:disabled)')];
-      const first = focusable[1];
+      const focusable = [...horizonPickerModal.querySelectorAll('button:not(:disabled):not(.pair-picker-backdrop)')];
+      const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }

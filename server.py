@@ -1364,9 +1364,11 @@ class BomaHandler(BaseHTTPRequestHandler):
         try:
             payload = self.read_json_body()
             pairs = payload.get("pairs", [])
-            if not isinstance(pairs, list) or len(pairs) > len(LIVE_SYMBOLS):
+            if not isinstance(pairs, list):
                 raise ValueError("Choose up to six markets for alerts.")
             pairs = list(dict.fromkeys(self.choice(value, tuple(LIVE_SYMBOLS), "alert market") for value in pairs))
+            if len(pairs) > 6:
+                raise ValueError("Choose up to six markets for alerts.")
             timeframe = self.choice(payload.get("timeframe", ""), tuple(LIVE_INTERVALS), "alert timeframe")
             trading_style = self.choice(payload.get("trading_style", ""), ("Scalping", "Day trading", "Swing trading", "Position trading"), "trade horizon")
             enabled = payload.get("enabled") is True
@@ -1663,6 +1665,10 @@ class BomaHandler(BaseHTTPRequestHandler):
             self.do_trade_status()
             return
         relative = unquote(path.lstrip("/")) or "index.html"
+        parts = Path(relative).parts
+        if any(part.startswith(".") for part in parts) or relative.lower().endswith((".py", ".pyc")):
+            self.send_error(404)
+            return
         target = (ROOT / relative).resolve()
         if ROOT not in target.parents and target != ROOT:
             self.send_error(404)
