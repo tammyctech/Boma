@@ -37,7 +37,7 @@ Boma provides informational market analysis, not personalized financial advice. 
 ## Play Console declarations to complete
 
 - Financial features declaration: review the “Financial advice” and “Other” options because the app produces trading analysis and risk estimates. Select only what accurately describes Boma.
-- Data safety: declare account email, entered balance/risk inputs, reviewed trade ticket details, and mobile push token handling based on the final backend and third-party services.
+- Data safety: declare account email, entered balance/risk inputs, and mobile push token handling based on the final backend and third-party services.
 - Account deletion: Google Play requires an in-app deletion path and a public web resource for apps that allow account creation.
 - Complete app access instructions and provide a review account if the reviewer cannot use the app without sign-in.
 - Check the developer account’s testing-track eligibility; newer personal accounts may require a closed test before production access.

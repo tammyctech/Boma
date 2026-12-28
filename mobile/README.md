@@ -1,6 +1,6 @@
 # Boma Mobile
 
-Native iOS and Android companion app built with Expo SDK 58. It uses the existing Boma Vercel API for live candles and AI-assisted chart analysis (`/api/analyze/live`). Pair, timeframe, and trade horizon selection, risk sizing, bottom-sheet analysis, a device-local plan journal, scheduled market alerts, and confirmed MT4/MT5 ticket queueing are included.
+Native iOS and Android companion app built with Expo SDK 58. It uses the existing Boma Vercel API for live candles and AI-assisted chart analysis (`/api/analyze/live`). Pair, timeframe, and trade horizon selection, risk sizing, bottom-sheet analysis, a device-local plan journal, and scheduled market alerts are included.
 
 
 ## Run on a phone
