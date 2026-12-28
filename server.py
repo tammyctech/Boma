@@ -739,10 +739,10 @@ def analyze_live_with_llm(candles: list[dict], context: dict[str, list[dict]], i
     system_prompt = (
         "You are Boma's live technical chart analyst. Analyze only the supplied OHLC candles and indicator summary. "
         "The selected timeframe is the execution view; inspect every supplied higher timeframe for trend, pullbacks, ranges, and contradictions. "
-        "Choose BUY or SELL only when price structure and momentum support a conditional setup; otherwise choose WAIT. A neutral higher timeframe is context, not confirmation. "
+        "Choose BUY or SELL only when price structure and momentum support a conditional setup; otherwise choose WAIT. Neutral or mixed higher timeframes alone are not a reason to WAIT. A selected-timeframe pullback against the higher-timeframe trend can still be a setup in the higher-timeframe direction, with a near-price entry and a confirmation condition. "
         "Never invent indicators, prices, news, or market context. Use the supplied candle values to derive all levels. "
         "For BUY, stop must be below entry and target 1 above entry. For SELL, stop must be above entry and target 1 below entry. "
-        "Only propose a decision when target 1 offers at least 1:2 risk-to-reward. If no valid structure-based levels exist, choose WAIT and set all six numeric price fields to 0. "
+        "Only propose a decision when reward from the entry midpoint to target 1 is at least 2.1 times the risk to the stop. If no valid structure-based levels exist, choose WAIT and set all six numeric price fields to 0. "
         "Entry should be near the latest close, not a distant prediction. Stops should follow recent swing invalidation and targets should use visible candle structure. "
         "Confidence is chart clarity, never a win probability. Keep setup and observations concise. The reference rule read may be wrong; independently assess the supplied candles."
     )
@@ -843,7 +843,7 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
                     bar, previous = closed_for_risk[index], closed_for_risk[index - 1]
                     risk_ranges.append(max(bar["high"] - bar["low"], abs(bar["high"] - previous["close"]), abs(bar["low"] - previous["close"])))
                 atr = sum(risk_ranges) / len(risk_ranges) if risk_ranges else 0
-                recent_for_structure = closed_for_risk[-12:]
+                recent_for_structure = closed_for_risk[-6:]
                 swing_low = min(float(bar["low"]) for bar in recent_for_structure)
                 swing_high = max(float(bar["high"]) for bar in recent_for_structure)
                 if ai_direction == "bullish":
@@ -919,7 +919,10 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     all_context_received = len(context_biases) == len(required_context) and bool(required_context)
     aligned = all_context_received and base_direction in ("bullish", "bearish") and all(bias == base_direction for bias in context_biases.values())
     conflicting = any(bias in ("bullish", "bearish") and bias != base_direction for bias in context_biases.values())
-    context_compatible = all_context_received and base_direction in ("bullish", "bearish") and not conflicting
+    # Block only when every higher timeframe points the other way.
+    opposite = {"bullish": "bearish", "bearish": "bullish"}.get(base_direction)
+    all_opposed = bool(context_biases) and all(bias == opposite for bias in context_biases.values())
+    context_compatible = all_context_received and base_direction in ("bullish", "bearish") and not all_opposed
     result["timeframes"] = [timeframe, *required_context]
     result["timeframe_alignment"] = "aligned" if aligned else "conflicting" if conflicting else "non-conflicting" if context_compatible else "mixed" if required_context else "single timeframe"
     result["timeframes_seen"] = [timeframe, *[frame for frame in required_context if frame in context]]
@@ -953,7 +956,7 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     )
     quote_detail = f"consensus spread {quote_difference * 100:.3f}%" if quote_difference is not None else "no fresh independent quote agrees with the candle feed"
     checks = [
-        "higher-timeframe trend aligned" if aligned else "higher-timeframe check passed; neutral context allowed" if context_compatible else "higher-timeframe alignment incomplete or mixed",
+        "higher-timeframe trend aligned" if aligned else "higher-timeframe check passed; partial or neutral context allowed" if context_compatible else "higher-timeframe alignment incomplete or mixed",
         f"candle feed and {len(agreeing_quotes)} fresh quote(s) agree ({quote_detail})" if quote_match else f"independent quote consensus failed ({len(received_quotes)} fresh quote(s); {quote_detail})",
     ]
     checks.append(f"live AI {ai_decision.lower()} · risk plan validated" if plan_valid else "live AI unavailable" if ai_error else "live AI decision WAIT" if ai_decision == "WAIT" else "live AI levels failed risk validation")
