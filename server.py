@@ -636,6 +636,59 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     }
 
 
+def signal_outcome(signal: dict, candles: list[dict]) -> str:
+    """Which came first after the signal: stop or target. A bar touching both counts as the stop."""
+    if not candles or candles[0]["time"] > signal["time"]:
+        return "unknown"
+    buy = signal["side"] == "BUY"
+    for bar in candles:
+        if bar["time"] < signal["time"]:
+            continue
+        if (bar["low"] <= signal["stop"]) if buy else (bar["high"] >= signal["stop"]):
+            return "stop"
+        if (bar["high"] >= signal["target"]) if buy else (bar["low"] <= signal["target"]):
+            return "target"
+    return "open"
+
+
+def record_signal(user_id: str, instrument: str, timeframe: str, analysis: dict) -> None:
+    if not analysis.get("tradeable_setup"):
+        return
+    key = f"boma:signals:{user_id}"
+    side = "BUY" if analysis["direction"] == "bullish" else "SELL"
+    for raw in redis_command("LRANGE", key, 0, 19) or []:
+        old = json.loads(raw)
+        if (old["pair"], old["timeframe"], old["side"], old["outcome"]) == (instrument, timeframe, side, "open"):
+            return
+    price = lambda name: float(str(analysis[name]).replace(",", ""))
+    signal = {"time": int(time.time()), "pair": instrument, "timeframe": timeframe, "side": side,
+              "stop": price("stop_loss"), "target": price("take_profit_1"), "outcome": "open"}
+    redis_command("LPUSH", key, json.dumps(signal))
+    redis_command("LTRIM", key, 0, 199)
+
+
+def signal_stats(user_id: str) -> dict:
+    key = f"boma:signals:{user_id}"
+    signals = [json.loads(raw) for raw in redis_command("LRANGE", key, 0, 199) or []]
+    cache = {}
+    for index, signal in enumerate(signals):
+        if signal["outcome"] != "open":
+            continue
+        market = (signal["pair"], signal["timeframe"])
+        if market not in cache:
+            if len(cache) >= 5:
+                continue
+            try:
+                cache[market] = fetch_live_candles(*market, limit=250)[0]
+            except RuntimeError:
+                cache[market] = []
+        outcome = signal_outcome(signal, cache[market]) if cache[market] else "open"
+        if outcome != "open":
+            signal["outcome"] = outcome
+            redis_command("LSET", key, index, json.dumps(signal))
+    return {name: sum(item["outcome"] == name for item in signals) for name in ("target", "stop", "open", "unknown")}
+
+
 def market_lean(frames: list[tuple[str, list[dict]]]) -> dict:
     """Plain EMA 20/50 lean per timeframe. Information only, never a trade signal."""
     reads = []
@@ -740,10 +793,8 @@ def analyze_live_with_llm(candles: list[dict], context: dict[str, list[dict]], i
         "You are Boma's live technical chart analyst. Analyze only the supplied OHLC candles and indicator summary. "
         "The selected timeframe is the execution view; inspect every supplied higher timeframe for trend, pullbacks, ranges, and contradictions. "
         "Choose BUY or SELL only when price structure and momentum support a conditional setup; otherwise choose WAIT. Neutral or mixed higher timeframes alone are not a reason to WAIT. A selected-timeframe pullback against the higher-timeframe trend can still be a setup in the higher-timeframe direction, with a near-price entry and a confirmation condition. "
-        "Never invent indicators, prices, news, or market context. Use the supplied candle values to derive all levels. "
-        "For BUY, stop must be below entry and target 1 above entry. For SELL, stop must be above entry and target 1 below entry. "
-        "Only propose a decision when reward from the entry midpoint to target 1 is at least 2.1 times the risk to the stop. If no valid structure-based levels exist, choose WAIT and set all six numeric price fields to 0. "
-        "Entry should be near the latest close, not a distant prediction. Stops should follow recent swing invalidation and targets should use visible candle structure. "
+        "Never invent indicators, prices, news, or market context. "
+        "Do not calculate entry, stop, target or risk-to-reward, and do not choose WAIT because of them: Boma calculates them in code. Set all six numeric price fields to 0. "
         "Confidence is chart clarity, never a win probability. Keep setup and observations concise. The reference rule read may be wrong; independently assess the supplied candles."
     )
     payload = {
@@ -828,80 +879,45 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
             result["observations"].extend(str(item)[:180] for item in ai_read["observations"][:3])
 
         if ai_direction in ("bullish", "bearish"):
-            try:
-                price_levels = {name: float(ai_read[name]) for name in ("entry_low", "entry_high", "stop_loss", "take_profit_1")}
-                entry_low_value, entry_high_value = price_levels["entry_low"], price_levels["entry_high"]
-                stop_value, target_value = price_levels["stop_loss"], price_levels["take_profit_1"]
-                entry_mid = (entry_low_value + entry_high_value) / 2
-                closed_for_risk = [item for item in candles if item.get("closed") is not False]
-                if len(closed_for_risk) < 50 and len(candles) > 50:
-                    closed_for_risk = candles[:-1]
-                latest = float(result["latest_price"])
-                period = 7 if trading_style == "Scalping" else 14
-                risk_ranges = []
-                for index in range(max(1, len(closed_for_risk) - period), len(closed_for_risk)):
-                    bar, previous = closed_for_risk[index], closed_for_risk[index - 1]
-                    risk_ranges.append(max(bar["high"] - bar["low"], abs(bar["high"] - previous["close"]), abs(bar["low"] - previous["close"])))
-                atr = sum(risk_ranges) / len(risk_ranges) if risk_ranges else 0
-                recent_for_structure = closed_for_risk[-6:]
-                swing_low = min(float(bar["low"]) for bar in recent_for_structure)
-                swing_high = max(float(bar["high"]) for bar in recent_for_structure)
-                if ai_direction == "bullish":
-                    risk_distance, reward_distance = entry_mid - stop_value, target_value - entry_mid
-                    stop_invalidates = stop_value < swing_low
-                else:
-                    risk_distance, reward_distance = stop_value - entry_mid, entry_mid - target_value
-                    stop_invalidates = stop_value > swing_high
-                ratio = reward_distance / risk_distance if risk_distance > 0 else 0
-                levels_ordered = (
-                    entry_low_value <= entry_high_value
-                    and (stop_value < entry_low_value < entry_high_value < target_value if ai_direction == "bullish" else target_value < entry_low_value < entry_high_value < stop_value)
-                )
-                levels_plausible = (
-                    atr > 0 and abs(entry_mid - latest) <= 2 * atr
-                    and 0 < risk_distance <= 4 * atr
-                    and 0 < reward_distance <= 8 * atr
-                    and (entry_high_value - entry_low_value) <= 1.5 * atr
-                )
-                # The small buffer protects the displayed RR after price rounding.
-                plan_valid = levels_ordered and stop_invalidates and levels_plausible and ratio >= 2.05
-                if plan_valid:
-                    digits = 3 if instrument.endswith("/JPY") else 5 if instrument in FOREX_SYMBOLS else 2
-                    fmt_level = lambda value: f"{value:,.{digits}f}"
-                    result["entry_low"] = fmt_level(entry_low_value)
-                    result["entry_high"] = fmt_level(entry_high_value)
-                    result["stop_loss"] = fmt_level(stop_value)
-                    result["take_profit_1"] = fmt_level(target_value)
-                    for key in ("take_profit_2", "take_profit_3"):
-                        try:
-                            candidate = float(ai_read[key])
-                            in_direction = candidate > target_value if ai_direction == "bullish" else candidate < target_value
-                            within_range = abs(candidate - latest) <= 10 * atr
-                            result[key] = fmt_level(candidate) if candidate > 0 and in_direction and within_range else "Not shown"
-                        except (TypeError, ValueError):
-                            result[key] = "Not shown"
-                    result["risk_reward"] = f"1:{ratio:.2f}"
-                    result["tradeable_setup"] = True
-                    result["directional_setup"] = True
-                    result["tradeability_reason"] = f"The live AI identified a conditional {ai_decision.lower()} setup and Boma validated its levels and risk. Confirm the stated candle close before entry."
-                    result["final_instruction"] = f"Wait for the stated {timeframe} candle confirmation; do not enter immediately."
-                else:
-                    result["entry_low"] = result["entry_high"] = result["stop_loss"] = "Not shown"
-                    result["take_profit_1"] = result["take_profit_2"] = result["take_profit_3"] = "Not shown"
-                    result["risk_reward"] = "Not shown"
-                    result["tradeable_setup"] = False
-                    result["directional_setup"] = True
-                    result["tradeability_reason"] = "The AI found a directional bias, but its proposed entry, stop, or target failed Boma's price and risk checks. No order plan is shown."
-            except (TypeError, ValueError, ZeroDivisionError):
-                plan_valid = False
-                result["tradeable_setup"] = False
+            # The AI only picks the side. Every price level is calculated here.
+            bars = [item for item in candles if item.get("closed") is not False]
+            period = 7 if trading_style == "Scalping" else 14
+            ranges = [max(bar["high"] - bar["low"], abs(bar["high"] - previous["close"]), abs(bar["low"] - previous["close"]))
+                      for previous, bar in zip(bars[-period - 1:-1], bars[-period:])]
+            atr = sum(ranges) / len(ranges) if ranges else 0
+            latest = float(result["latest_price"])
+            sign = 1 if ai_direction == "bullish" else -1
+            entry_low_value = latest - atr * (0.10 if sign == 1 else 0.05)
+            entry_high_value = latest + atr * (0.05 if sign == 1 else 0.10)
+            entry_mid = (entry_low_value + entry_high_value) / 2
+            if sign == 1:
+                stop_value = min(min(bar["low"] for bar in bars[-6:]) - atr * 0.15, entry_low_value - atr * 0.8)
+            else:
+                stop_value = max(max(bar["high"] for bar in bars[-6:]) + atr * 0.15, entry_high_value + atr * 0.8)
+            risk = abs(entry_mid - stop_value)
+            targets = [entry_mid + sign * risk * multiple for multiple in (2.1, 3, 4)]
+            plan_valid = atr > 0 and 0 < risk <= 4 * atr and min(stop_value, targets[-1]) > 0
+            result["directional_setup"] = True
+            result["tradeable_setup"] = plan_valid
+            digits = 3 if instrument.endswith("/JPY") else 5 if instrument in FOREX_SYMBOLS else 2
+            values = [entry_low_value, entry_high_value, stop_value, *targets]
+            names = ("entry_low", "entry_high", "stop_loss", "take_profit_1", "take_profit_2", "take_profit_3")
+            for name, value in zip(names, values):
+                result[name] = f"{value:,.{digits}f}" if plan_valid else "Not shown"
+            result["risk_reward"] = "1:2.10" if plan_valid else "Not shown"
+            result["tradeability_reason"] = (
+                f"Conditional {ai_decision.lower()} setup. Confirm the candle close before entry." if plan_valid
+                else "The stop would be too far from the current price for this timeframe.")
+            result["invalidation"] = f"The setup is invalid if price crosses the stop loss {result['stop_loss']}." if plan_valid else result["invalidation"]
+            result["final_instruction"] = f"Wait for the {timeframe} candle close; do not enter immediately."
         else:
             result["directional_setup"] = False
             result["tradeable_setup"] = False
             result["entry_low"] = result["entry_high"] = result["stop_loss"] = "Not shown"
             result["take_profit_1"] = result["take_profit_2"] = result["take_profit_3"] = "Not shown"
             result["risk_reward"] = "Not shown"
-            result["tradeability_reason"] = str(ai_read["setup"])[:260] or "The live AI did not find a confirmed setup."
+            text = str(ai_read.get("setup") or "").strip()[:260]
+            result["tradeability_reason"] = text if text.lower() not in ("", "none", "null", "n/a") else "The AI did not find a clear setup and gave no reason."
     except RuntimeError as error:
         ai_error = str(error)
         result["analysis_method"] = "Live AI analysis unavailable"
@@ -961,6 +977,12 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     ]
     checks.append(f"live AI {ai_decision.lower()} · risk plan validated" if plan_valid else "live AI unavailable" if ai_error else "live AI decision WAIT" if ai_decision == "WAIT" else "live AI levels failed risk validation")
     result["verification_status"] = "; ".join(checks).capitalize() + "."
+    result["checks"] = [
+        {"label": "AI picked BUY or SELL", "passed": ai_decision in ("BUY", "SELL")},
+        {"label": "Stop distance within limit", "passed": plan_valid},
+        {"label": "Higher timeframes allow it", "passed": bool(context_compatible)},
+        {"label": "Second price source agrees", "passed": bool(quote_match)},
+    ]
     result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "consensus_sources": ["Boma candle feed", *[item.get("provider") for item in agreeing_quotes]], "outlier_sources": [item.get("provider") for item in outlier_sources], "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}
     result["observations"].extend(
         f"{frame} cross-check: {bias}" + (" · aggregated from 1D candles" if frame == "1W" and "Binance" not in source else "")
@@ -1662,6 +1684,14 @@ class BomaHandler(BaseHTTPRequestHandler):
             except RuntimeError as error:
                 self.send_json(503, {"error": str(error)})
             return
+        if path == "/api/signals/stats":
+            user = self.require_user()
+            if user:
+                try:
+                    self.send_json(200, signal_stats(user["id"]))
+                except RuntimeError as error:
+                    self.send_json(503, {"error": str(error)})
+            return
         if path == "/api/auth/me":
             user = self.require_user()
             if user:
@@ -1770,6 +1800,12 @@ class BomaHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Route not found."})
             return
         try:
+            if not self.guard_ai():
+                return
+        except RuntimeError as error:
+            self.send_json(503, {"error": str(error)})
+            return
+        try:
             raw_length = self.headers.get("Content-Length", "0")
             if not raw_length.isdigit() or int(raw_length) <= 0:
                 self.send_json(400, {"error": "A chart image is required."})
@@ -1846,8 +1882,26 @@ class BomaHandler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             self.send_json(500, {"error": "Unexpected server error. Check the server log and try again."})
 
+    def guard_ai(self):
+        """Require sign-in and cap AI calls per user and for the whole app."""
+        user = self.require_user()
+        if not user:
+            return None
+        now = int(time.time())
+        for key, limit, ttl in ((f"boma:rl:user:{user['id']}:{now // 3600}", 20, 3600), (f"boma:rl:all:{now // 86400}", 300, 86400)):
+            count = int(redis_command("INCR", key) or 0)
+            if count == 1:
+                redis_command("EXPIRE", key, ttl)
+            if count > limit:
+                self.send_json(429, {"error": "Analysis limit reached. Try again later."})
+                return None
+        return user
+
     def do_live_analysis(self):
         try:
+            user = self.guard_ai()
+            if not user:
+                return
             raw_length = self.headers.get("Content-Length", "0")
             if not raw_length.isdigit() or int(raw_length) <= 0 or int(raw_length) > 16 * 1024:
                 raise ValueError("The live analysis request is invalid.")
@@ -1866,6 +1920,10 @@ class BomaHandler(BaseHTTPRequestHandler):
             }
             candles, source = fetch_live_candles(instrument, timeframe)
             analysis = analyze_live_with_context(candles, instrument, timeframe, trading_style, account, source)
+            try:
+                record_signal(user["id"], instrument, timeframe, analysis)
+            except (RuntimeError, ValueError, TypeError) as error:
+                print("Boma signal not recorded:", str(error), file=sys.stderr)
             self.send_json(200, {"analysis": analysis})
         except (UnicodeDecodeError, json.JSONDecodeError):
             self.send_json(400, {"error": "Send the live analysis settings as valid JSON."})

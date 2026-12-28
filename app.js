@@ -800,6 +800,9 @@ function renderAnalysis(data) {
   setText('#confidence-value', `${data.confidence}%`);
   const leanNote = !fullyVerified && data.market_lean ? `Market lean: ${data.market_lean} (${data.lean_detail}). Not a confirmed trade. ` : '';
   setText('#setup-text', data.tradeable_setup ? (data.setup || 'A confirmed setup is available.') : leanNote + (data.tradeability_reason || data.setup || 'No clear setup is confirmed.'));
+  const setupText = document.querySelector('#setup-text');
+  setupText.style.whiteSpace = 'pre-line';
+  if (data.checks) setupText.textContent += '\n' + data.checks.map(check => `${check.passed ? '✓' : '✗'} ${check.label}`).join('\n');
   setText('#readable-tag', !hasDirection ? 'WAIT / NO TRADE' : fullyVerified ? 'CONDITIONAL PLAN' : needsLabelCheck ? 'DIRECTION · VERIFY LABELS' : 'BIAS · NO TRADE PLAN');
   document.querySelector('#readable-tag').classList.toggle('no-trade', !fullyVerified);
   setText('#entry-level', data.entry_low === data.entry_high ? data.entry_low : `${data.entry_low} – ${data.entry_high}`);
@@ -1108,7 +1111,7 @@ analyzeButton.addEventListener('click', async () => {
   }, 1000);
   try {
     const response = await fetch('/api/analyze/live', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
+      method: 'POST', headers: accountHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({
         instrument: pairSelect.value, timeframe: document.querySelector('#live-timeframe').value,
         trading_style: document.querySelector('#trading-style').value,
@@ -1120,6 +1123,10 @@ analyzeButton.addEventListener('click', async () => {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || `Could not analyze live ${pairSelect.value} candles.`);
     renderAnalysis(payload.analysis);
+    fetch('/api/signals/stats', {headers: accountHeaders(), cache: 'no-store'})
+      .then(reply => reply.ok ? reply.json() : null)
+      .then(stats => { if (stats) document.querySelector('#setup-text').textContent += `\nPast signals: ${stats.target} hit target, ${stats.stop} hit stop, ${stats.open} open.`; })
+      .catch(() => {});
     showToast(`Live ${pairSelect.value} analysis is ready. Verify the levels on your broker or exchange.`);
   } catch (error) {
     closeMobileAnalysisProgress();
