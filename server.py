@@ -662,7 +662,7 @@ def record_signal(user_id: str, instrument: str, timeframe: str, analysis: dict)
             return
     price = lambda name: float(str(analysis[name]).replace(",", ""))
     signal = {"time": int(time.time()), "pair": instrument, "timeframe": timeframe, "side": side,
-              "stop": price("stop_loss"), "target": price("take_profit_1"), "outcome": "open"}
+              "entry": (price("entry_low") + price("entry_high")) / 2, "stop": price("stop_loss"), "target": price("take_profit_1"), "outcome": "open"}
     redis_command("LPUSH", key, json.dumps(signal))
     redis_command("LTRIM", key, 0, 199)
 
@@ -686,7 +686,8 @@ def signal_stats(user_id: str) -> dict:
         if outcome != "open":
             signal["outcome"] = outcome
             redis_command("LSET", key, index, json.dumps(signal))
-    return {name: sum(item["outcome"] == name for item in signals) for name in ("target", "stop", "open", "unknown")}
+    counts = {name: sum(item["outcome"] == name for item in signals) for name in ("target", "stop", "open", "unknown")}
+    return {**counts, "signals": signals[:50]}
 
 
 def market_lean(frames: list[tuple[str, list[dict]]]) -> dict:

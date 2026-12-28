@@ -1100,6 +1100,45 @@ document.querySelector('#account-logout').addEventListener('click', async () => 
 });
 restoreAccount();
 
+async function openSignalHistory() {
+  const screen = document.createElement('div');
+  screen.setAttribute('role', 'dialog');
+  screen.setAttribute('aria-label', 'Signal history');
+  screen.style.cssText = 'position:fixed;inset:0;z-index:2000;background:#fff;color:#17211b;overflow-y:auto;padding:20px';
+  const add = (tag, text, parent = screen) => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.append(element);
+    return element;
+  };
+  const close = add('button', 'Close');
+  close.type = 'button';
+  close.style.cssText = 'float:right;padding:8px 14px';
+  close.addEventListener('click', () => screen.remove());
+  add('h2', 'Signal history');
+  const summary = add('p', 'Loading…');
+  document.body.append(screen);
+  try {
+    const response = await fetch('/api/signals/stats', {headers: accountHeaders(), cache: 'no-store'});
+    const stats = await response.json();
+    if (!response.ok) throw new Error(stats.error || 'Could not load your signals.');
+    summary.textContent = stats.signals.length
+      ? `${stats.target} hit target · ${stats.stop} hit stop · ${stats.open} open · ${stats.unknown} unknown`
+      : 'No signals yet. Confirmed BUY and SELL results will appear here.';
+    const labels = {target: 'Hit target', stop: 'Hit stop', open: 'Open', unknown: 'Unknown (too old to check)'};
+    stats.signals.forEach(signal => {
+      const card = add('div', '');
+      card.style.cssText = 'border:1px solid #dfe5e1;border-radius:12px;padding:12px;margin-top:10px';
+      add('strong', `${signal.side} ${signal.pair} · ${signal.timeframe} · ${labels[signal.outcome] || signal.outcome}`, card);
+      add('div', `${signal.entry ? `Entry ${Number(signal.entry.toFixed(5))} · ` : ''}Stop ${signal.stop} · Target ${signal.target}`, card);
+      add('small', new Date(signal.time * 1000).toLocaleString(), card);
+    });
+    add('p', 'Rough record: assumes entry at the time of the signal and ignores spread. Not a measure of profit.');
+  } catch (error) {
+    summary.textContent = error.message || 'Could not load your signals.';
+  }
+}
+document.querySelector('#signal-history-open').addEventListener('click', openSignalHistory);
 analyzeButton.addEventListener('click', async () => {
   if (analysisPending || analyzeButton.disabled) return;
   const riskPercent = selectedRiskPercent();
