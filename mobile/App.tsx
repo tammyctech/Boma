@@ -32,7 +32,7 @@ Notifications.setNotificationHandler({handleNotification: async () => ({shouldSh
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number; closed?: boolean };
 type Analysis = {
-  direction?: string; tradeable_setup?: boolean; directional_setup?: boolean; instrument_selected?: string;
+  direction?: string; tradeable_setup?: boolean; directional_setup?: boolean; instrument_selected?: string; market_lean?: string | null; lean_detail?: string;
   instrument_seen?: string; timeframe?: string; timeframes?: string[]; timeframe_alignment?: string;
   setup?: string; confidence?: number; confidence_basis?: string; market_structure?: string;
   risk_level?: string; entry_low?: string; entry_high?: string; stop_loss?: string;
@@ -751,7 +751,7 @@ function AnalysisCard({data,pair,timeframe,onSave,onTrade}:{data:Analysis;pair:s
   const color = decision==='BUY'?C.greenText:decision==='SELL'?C.red:C.amber;
   return <View style={s.resultCard}>
     <View style={s.resultHead}><View style={s.resultPair}><View style={s.pairIcon}><Text style={s.pairIconText}>{initials(data.instrument_selected||pair)}</Text></View><View><Text style={s.resultPairText}>{data.instrument_selected||pair}</Text><Text style={s.smallNote}>{data.timeframe||timeframe} · {data.timeframe_alignment||'single timeframe'}</Text>{data.analysis_method&&<Text style={s.smallNote}>{data.analysis_method}</Text>}</View></View><Text style={s.clarity}>{data.confidence||0}% CLARITY</Text></View>
-    <View style={s.signalBox}><Text style={s.signalEyebrow}>TRADE DECISION</Text><Text style={[s.decision,{color}]}>{decision}</Text><Text style={s.bodyText} numberOfLines={3}>{data.tradeable_setup?data.setup||'A confirmed setup is available.':data.tradeability_reason||data.setup||'No clear setup is confirmed.'}</Text></View>
+    <View style={s.signalBox}><Text style={s.signalEyebrow}>TRADE DECISION</Text><Text style={[s.decision,{color}]}>{decision}</Text>{!data.tradeable_setup&&data.market_lean?<Text style={s.bodyText}>Market lean: {data.market_lean} ({data.lean_detail}). Not a confirmed trade.</Text>:null}<Text style={s.bodyText} numberOfLines={3}>{data.tradeable_setup?data.setup||'A confirmed setup is available.':data.tradeability_reason||data.setup||'No clear setup is confirmed.'}</Text></View>
     <View style={s.levelGrid}><LevelCard title="ENTRY AREA" value={data.entry_low===data.entry_high?price(data.entry_low):`${price(data.entry_low)} – ${price(data.entry_high)}`}/><LevelCard title="STOP LOSS" value={price(data.stop_loss)} tone="red"/><LevelCard title="TAKE PROFIT 1" value={price(data.take_profit_1)} tone="green"/></View>
     <View style={s.rrBox}><Text style={s.label}>MODEL RISK / REWARD</Text><Text style={s.rrValue}>{price(data.risk_reward)}</Text></View>
     <Text style={s.nextStep} numberOfLines={2}>Next step · {data.final_instruction||'Wait for better confirmation.'}</Text>

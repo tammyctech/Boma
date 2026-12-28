@@ -798,7 +798,8 @@ function renderAnalysis(data) {
   setText('#entry-hint', !hasDirection ? 'Wait until the chart checks pass' : fullyVerified ? 'Enter only with the stated confirmation' : needsLabelCheck ? 'Verify the chart pair and timeframe before entry' : 'Directional bias only; key prices need confirmation');
   setText('#confidence', `CLARITY ${data.confidence}%`);
   setText('#confidence-value', `${data.confidence}%`);
-  setText('#setup-text', data.tradeable_setup ? (data.setup || 'A confirmed setup is available.') : (data.tradeability_reason || data.setup || 'No clear setup is confirmed.'));
+  const leanNote = !fullyVerified && data.market_lean ? `Market lean: ${data.market_lean} (${data.lean_detail}). Not a confirmed trade. ` : '';
+  setText('#setup-text', data.tradeable_setup ? (data.setup || 'A confirmed setup is available.') : leanNote + (data.tradeability_reason || data.setup || 'No clear setup is confirmed.'));
   setText('#readable-tag', !hasDirection ? 'WAIT / NO TRADE' : fullyVerified ? 'CONDITIONAL PLAN' : needsLabelCheck ? 'DIRECTION · VERIFY LABELS' : 'BIAS · NO TRADE PLAN');
   document.querySelector('#readable-tag').classList.toggle('no-trade', !fullyVerified);
   setText('#entry-level', data.entry_low === data.entry_high ? data.entry_low : `${data.entry_low} – ${data.entry_high}`);

@@ -636,6 +636,27 @@ def analyze_live_candles(candles: list[dict], instrument: str, timeframe: str, t
     }
 
 
+def market_lean(frames: list[tuple[str, list[dict]]]) -> dict:
+    """Plain EMA 20/50 lean per timeframe. Information only, never a trade signal."""
+    reads = []
+    for frame, candles in frames:
+        closes = [float(c["close"]) for c in candles if c.get("closed") is not False][-100:]
+        if len(closes) < 50:
+            continue
+        fast = slow = closes[0]
+        for value in closes[1:]:
+            fast += (value - fast) * 2 / 21
+            slow += (value - slow) * 2 / 51
+        if fast != slow:
+            reads.append((frame, "BUY" if fast > slow else "SELL"))
+    if not reads:
+        return {"side": None, "frames": ""}
+    buys = sum(side == "BUY" for _, side in reads)
+    # A tie goes to the highest timeframe, which is listed last.
+    side = "BUY" if buys * 2 > len(reads) else "SELL" if buys * 2 < len(reads) else reads[-1][1]
+    return {"side": side, "frames": ", ".join(f"{frame} {value}" for frame, value in reads)}
+
+
 def timeframe_bias(candles: list[dict]) -> str:
     closed = [candle for candle in candles if candle.get("closed") is not False]
     if len(closed) < 60:
@@ -944,6 +965,8 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     )
     result["observations"].extend(f"{frame} cross-check unavailable · candles not received" for frame in required_context if frame not in context_biases)
     result["caution"] = f"{result['caution']} {result['verification_status']}"
+    lean = market_lean([(timeframe, candles), *[(frame, context[frame]) for frame in required_context if frame in context]])
+    result["market_lean"], result["lean_detail"] = lean["side"], lean["frames"]
     if not context_compatible or not quote_match or ai_error or ai_decision == "WAIT" or not plan_valid:
         result["tradeable_setup"] = False
         result["final_instruction"] = "NO TRADE. WAIT FOR BETTER CONFIRMATION."
