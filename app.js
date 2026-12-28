@@ -59,12 +59,15 @@ function setMobilePinStage(stage, message = '') {
   mobileAppLock.classList.remove('hidden');
   resetMobilePinInputs();
 }
+function loadMobilePinRecord() {
+  const stored = localStorage.getItem(MOBILE_PIN_KEY);
+  mobilePinRecord = stored ? JSON.parse(stored) : null;
+}
 function initMobileAppLock() {
   // Signed-out visitors go straight to sign-in; the PIN only protects a saved session.
   if (!isMobileWebMode() || !mobileAppLock || !authToken()) return;
   try {
-    const stored = localStorage.getItem(MOBILE_PIN_KEY);
-    mobilePinRecord = stored ? JSON.parse(stored) : null;
+    loadMobilePinRecord();
     setMobilePinStage(mobilePinRecord?.salt && mobilePinRecord?.hash ? 'unlock' : 'create');
   } catch {
     setMobilePinStage('create', 'This browser could not read the saved access code. Check its local storage settings.');
@@ -1054,7 +1057,9 @@ document.querySelector('#account-form').addEventListener('submit', async event =
     status.textContent = 'Signed in.';
     renderAccount();
     accountModal.classList.add('hidden');
-    if (isMobileWebMode() && !mobilePinRecord) setMobilePinStage('create');
+    // The saved PIN is not loaded on a signed-out page load, so read it before deciding to create one.
+    try { loadMobilePinRecord(); } catch { mobilePinRecord = null; }
+    if (isMobileWebMode() && !(mobilePinRecord?.salt && mobilePinRecord?.hash)) setMobilePinStage('create');
   } catch (error) { status.textContent = error.message || 'Could not sign in.'; }
   finally { submit.disabled = false; }
 });
