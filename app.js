@@ -60,7 +60,8 @@ function setMobilePinStage(stage, message = '') {
   resetMobilePinInputs();
 }
 function initMobileAppLock() {
-  if (!isMobileWebMode() || !mobileAppLock) return;
+  // Signed-out visitors go straight to sign-in; the PIN only protects a saved session.
+  if (!isMobileWebMode() || !mobileAppLock || !authToken()) return;
   try {
     const stored = localStorage.getItem(MOBILE_PIN_KEY);
     mobilePinRecord = stored ? JSON.parse(stored) : null;
@@ -153,7 +154,7 @@ mobilePinForgot?.addEventListener('click', async () => {
   accountModal.classList.remove('hidden');
 });
 function lockMobileWebOnExit() {
-  if (!isMobileWebMode() || !mobilePinRecord?.salt || !mobilePinRecord?.hash || !mobileAppLock.classList.contains('hidden')) return;
+  if (!authToken() || !isMobileWebMode() || !mobilePinRecord?.salt || !mobilePinRecord?.hash || !mobileAppLock.classList.contains('hidden')) return;
   setMobilePinStage('unlock');
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lockMobileWebOnExit(); });
@@ -307,6 +308,7 @@ async function restoreAccount() {
       localStorage.removeItem(AUTH_TOKEN_KEY);
       sessionStorage.removeItem(AUTH_TOKEN_KEY);
       signedInUser = null;
+      leaveMobileLock();
       accountModal.classList.remove('hidden');
     } else if (response.ok) {
       signedInUser = (await response.json()).user;
