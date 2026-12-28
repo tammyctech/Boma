@@ -74,7 +74,6 @@ function pipSizeFor(pair: string) {
   if (pair.startsWith('XAU/') || pair.startsWith('XAG/') || pair.startsWith('BTC/')) return 0.01;
   return 0.0001;
 }
-function brokerSymbolFor(pair: string) { return `${pair.replaceAll('/', '').toUpperCase()}m`; }
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -91,35 +90,18 @@ export default function App() {
   const utilitySheetAnim = useRef(new Animated.Value(1)).current;
   const [pairPickerOpen, setPairPickerOpen] = useState(false);
   const [horizonPickerOpen, setHorizonPickerOpen] = useState(false);
-  const [connectionGuideOpen, setConnectionGuideOpen] = useState(false);
   const [analysisSheetOpen, setAnalysisSheetOpen] = useState(false);
-  const [tradeTicketOpen, setTradeTicketOpen] = useState(false);
-  const [ticketPlatformOpen, setTicketPlatformOpen] = useState(false);
-  const [ticketPlatform, setTicketPlatform] = useState<'MT4' | 'MT5'>('MT5');
-  const [ticketOrderType, setTicketOrderType] = useState<'MARKET' | 'LIMIT' | 'STOP'>('MARKET');
-  const [ticketTargetChoice, setTicketTargetChoice] = useState(1);
-  const [ticketSymbol, setTicketSymbol] = useState('');
-  const [ticketLots, setTicketLots] = useState('0.01');
-  const [ticketEntry, setTicketEntry] = useState('');
-  const [ticketStop, setTicketStop] = useState('');
-  const [ticketTakeProfit, setTicketTakeProfit] = useState('');
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [accountToken, setAccountToken] = useState('');
   const [accountUser, setAccountUser] = useState<{id:string;email:string}|null>(null);
   const [accountMode, setAccountMode] = useState<'login'|'register'>('login');
-  const [accountMessage, setAccountMessage] = useState('Sign in or create an account to pair your MetaTrader terminal.');
-  const [pairedDevices, setPairedDevices] = useState<Array<{id:string;platform:'MT4'|'MT5';label:string}>>([]);
+  const [accountMessage, setAccountMessage] = useState('Sign in or create an account to continue.');
   const [alertSettings, setAlertSettings] = useState<{enabled:boolean;pairs:string[];timeframe:string;trading_style:string;push_registered?:boolean}>({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false});
   const pushRegisteredThisDevice = useRef(false);
   const [alertBusy, setAlertBusy] = useState(false);
   const [alertMessage, setAlertMessage] = useState('Choose markets and enable notifications to receive signal alerts.');
-  const [newDeviceToken, setNewDeviceToken] = useState('');
-  const [ticketDeviceId, setTicketDeviceId] = useState('');
-  const [ticketConfirmed, setTicketConfirmed] = useState(false);
-  const [ticketStatus, setTicketStatus] = useState('Review every field. No order has been sent.');
-  const [ticketSubmitting, setTicketSubmitting] = useState(false);
   const [apiBase, setApiBase] = useState('');
   const [pair, setPair] = useState('XAU/USD');
   const [timeframe, setTimeframe] = useState('1H');
@@ -170,11 +152,8 @@ export default function App() {
           } else if (response.ok) {
             const payload = await response.json();
             await SecureStore.setItemAsync(AUTH_USER_KEY, JSON.stringify(payload.user));
-            const devicesResponse = await fetch(`${apiBase}/api/trading/devices`, {headers:{Authorization:`Bearer ${token}`},cache:'no-store'});
-            const devicesPayload = await devicesResponse.json();
             if (active) {
               setAccountUser(payload.user);
-              setPairedDevices(devicesResponse.ok ? devicesPayload.devices || [] : []);
               setAccountMessage(`Signed in as ${payload.user.email}.`);
             }
           }
@@ -287,9 +266,9 @@ export default function App() {
         try { await Promise.all([SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),SecureStore.deleteItemAsync(AUTH_USER_KEY)]); } catch {}
         savedPin.current=null; pushRegisteredThisDevice.current=false;
         setPinDigits(''); setFirstPin(''); setPinError('');
-        setAccountToken(''); setAccountUser(null); setPairedDevices([]); setNewDeviceToken(''); setTicketDeviceId('');
+        setAccountToken(''); setAccountUser(null);
         setAlertSettings({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false});
-        setAccountMode('login'); setAccountMessage('Sign in or create an account to pair your MetaTrader terminal.');
+        setAccountMode('login'); setAccountMessage('Sign in or create an account to continue.');
         setPinPhase('ready');
       }},
     ]);
@@ -338,69 +317,6 @@ export default function App() {
     if (!stop) return 0;
     return isBtcSpot ? currency === 'USD' ? riskAmount / stop : 0 : pip ? riskAmount / (stop * pip) : 0;
   }, [riskAmount, stopDistance, pipValue, isBtcSpot, currency]);
-
-  function openTradeTicket() {
-    if (!analysis?.tradeable_setup) return;
-    const lowText = numericPrice(analysis.entry_low);
-    const highText = numericPrice(analysis.entry_high) || lowText;
-    const low = lowText ? Number(lowText) : Number.NaN;
-    const high = highText ? Number(highText) : Number.NaN;
-    const entry = Number.isFinite(low) && Number.isFinite(high) ? (low + high) / 2 : Number.isFinite(low) ? low : high;
-    const targets = [analysis.take_profit_1, analysis.take_profit_2, analysis.take_profit_3];
-    const firstTargetIndex = targets.findIndex(value => Boolean(numericPrice(value)));
-    const targetChoice = firstTargetIndex >= 0 ? firstTargetIndex + 1 : 1;
-    const suggestedLots = pair === 'BTC/USDT' ? '0.01' : positionSize > 0 ? positionSize.toFixed(2) : '0.01';
-    setTicketPlatform('MT5'); setTicketPlatformOpen(false); setTicketOrderType('MARKET'); setTicketTargetChoice(targetChoice);
-    setTicketSymbol(brokerSymbolFor(analysis.instrument_selected || pair));
-    setTicketLots(suggestedLots); setTicketEntry(Number.isFinite(entry) ? String(entry) : '');
-    setTicketStop(numericPrice(analysis.stop_loss)); setTicketTakeProfit(numericPrice(targets[targetChoice - 1]));
-    setTicketDeviceId(''); setTicketConfirmed(false);
-    setTicketStatus('Review every field. No order has been sent.');
-    setTradeTicketOpen(true);
-  }
-  async function submitTradeTicket() {
-    if (!analysis?.tradeable_setup || !apiBase || !accountToken || !ticketDeviceId || !ticketConfirmed || ticketSubmitting) return;
-    if (riskPercent < 0.01) {
-      setTicketStatus('Set your risk capital above 0.01% of your balance under Risk sizing before queueing a ticket.');
-      return;
-    }
-    setTicketSubmitting(true); setTicketStatus('Sending the reviewed ticket to Boma…');
-    try {
-      const response = await fetch(`${apiBase}/api/trading/intents`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accountToken}` },
-        body: JSON.stringify({
-          platform: ticketPlatform, device_id: ticketDeviceId, instrument: analysis.instrument_selected || pair,
-          direction: analysis.direction === 'bullish' ? 'BUY' : 'SELL', order_type: ticketOrderType,
-          broker_symbol: ticketSymbol.trim(), entry: ticketEntry, stop_loss: ticketStop,
-          take_profit: ticketTakeProfit, lots: ticketLots, balance,
-          risk_percent: riskPercent,
-        }),
-      });
-      const queued = await response.json();
-      if (!response.ok) throw new Error(queued.error || 'Could not queue this MetaTrader ticket.');
-      setTicketStatus(`Ticket queued for ${ticketPlatform}, but the terminal has not picked it up yet. Check that the matching desktop EA is attached, Algo Trading is enabled, ${apiBase} is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.`);
-      for (let attempt = 0; attempt < 48; attempt += 1) {
-        await new Promise(resolve => setTimeout(resolve, 2500));
-        const statusResponse = await fetch(`${apiBase}/api/trading/status?id=${encodeURIComponent(queued.id)}`, {
-          headers: { Authorization: `Bearer ${accountToken}` },
-        });
-        const status = await statusResponse.json();
-        if (!statusResponse.ok) throw new Error(status.error || 'Could not check MetaTrader ticket status.');
-        if (status.status === 'sent') {
-          setTicketStatus(`MetaTrader accepted the ticket: ${status.message || 'check the terminal for execution details.'} Verify the resulting order in the terminal.`);
-          return;
-        }
-        if (status.status === 'rejected') {
-          setTicketStatus(`MetaTrader rejected the ticket: ${status.message || 'review the terminal log.'}`);
-          return;
-        }
-      }
-      setTicketStatus('Still queued. The matching desktop EA has not reached Boma. Check its Experts log, WebRequest URL permission, DeviceToken, and that it is attached to a chart with Algo Trading enabled.');
-    } catch (error) {
-      setTicketStatus(error instanceof Error ? error.message : 'Could not queue the MetaTrader ticket.');
-    } finally { setTicketSubmitting(false); }
-  }
   async function accountRequest() {
     if (!apiBase) { setAccountMessage('Boma is unavailable right now. Check your internet connection and try again.'); return; }
     const email = accountEmail.trim();
@@ -410,11 +326,8 @@ export default function App() {
       const response = await fetch(`${apiBase}/api/auth/${accountMode==='register'?'register':'login'}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:accountPassword})});
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Could not sign in.');
-      const devicesResponse = await fetch(`${apiBase}/api/trading/devices`, {headers:{Authorization:`Bearer ${payload.token}`}});
-      const deviceData = await devicesResponse.json();
-      if (!devicesResponse.ok) throw new Error(deviceData.error || 'Could not load paired terminals.');
       await Promise.all([SecureStore.setItemAsync(AUTH_TOKEN_KEY,payload.token),SecureStore.setItemAsync(AUTH_USER_KEY,JSON.stringify(payload.user))]);
-      setAccountToken(payload.token); setAccountUser(payload.user); setAccountMessage(`Signed in as ${payload.user.email}.`); setPairedDevices(deviceData.devices || []);
+      setAccountToken(payload.token); setAccountUser(payload.user); setAccountMessage(`Signed in as ${payload.user.email}.`);
       if (!savedPin.current) setPinPhase('create');
     } catch (error) { setAccountMessage(error instanceof Error ? error.message : 'Account request failed.'); }
   }
@@ -430,7 +343,7 @@ export default function App() {
       if (data.pair && PAIRS.includes(data.pair)) setPair(data.pair);
       if (data.timeframe && LIVE_TIMES.includes(data.timeframe)) setTimeframe(data.timeframe);
       if (data.trading_style && HORIZONS.includes(data.trading_style)) setHorizon(data.trading_style);
-      setTab('Analysis'); setAnalysisSheetOpen(false); setTradeTicketOpen(false);
+      setTab('Analysis'); setAnalysisSheetOpen(false);
     });
     return () => response.remove();
   }, []);
@@ -462,29 +375,11 @@ export default function App() {
     } catch (error) { setAlertMessage(error instanceof Error ? error.message : 'Could not update market alerts.'); }
     finally { setAlertBusy(false); }
   }
-  async function pairTerminal() {
-    if (!apiBase || !accountToken) return;
-    try {
-      const response = await fetch(`${apiBase}/api/trading/pairings`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({platform:ticketPlatform,label:`My ${ticketPlatform} terminal`})});
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Could not pair terminal.');
-      setNewDeviceToken(payload.device_token);
-      setPairedDevices(current=>[payload.device,...current]);
-      setAccountMessage('Terminal paired. Copy its device token into the matching MetaTrader EA inputs. Keep that token private.');
-    } catch (error) { setAccountMessage(error instanceof Error ? error.message : 'Could not pair terminal.'); }
-  }
-  async function revokeTerminal(deviceId: string) {
-    if (!apiBase || !accountToken) return;
-    const response = await fetch(`${apiBase}/api/trading/revoke_device`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accountToken}`},body:JSON.stringify({device_id:deviceId})});
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || 'Could not revoke terminal.');
-    setPairedDevices(current=>current.filter(device=>device.id!==deviceId));
-  }
   async function signOutAccount() {
     try { if (apiBase && accountToken) await fetch(`${apiBase}/api/auth/logout`,{method:'POST',headers:{Authorization:`Bearer ${accountToken}`}}); } catch {}
     try { await Promise.all([SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),SecureStore.deleteItemAsync(AUTH_USER_KEY)]); } catch {}
     pushRegisteredThisDevice.current = false;
-    setAccountToken(''); setAccountUser(null); setPairedDevices([]); setNewDeviceToken(''); setTicketDeviceId('');
+    setAccountToken(''); setAccountUser(null);
     setAlertSettings({enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false});
     setAlertMessage('Choose markets and enable notifications to receive signal alerts.');
     setAccountMessage('Sign in or create an account to continue.'); setAccountMode('login');
@@ -495,7 +390,7 @@ export default function App() {
       Alert.alert('Invalid risk amount', 'Open Risk sizing and enter a balance and max loss amount of at least 0.01% of your balance.');
       return;
     }
-    setLoading(true); setAnalysis(null); setAnalysisSheetOpen(true); setTradeTicketOpen(false);
+    setLoading(true); setAnalysis(null); setAnalysisSheetOpen(true);
     try {
       const response = await fetch(`${apiBase}/api/analyze/live`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...(accountToken ? { Authorization: `Bearer ${accountToken}` } : {}) },
@@ -579,14 +474,13 @@ export default function App() {
       <View style={s.authFields}>
         <Field label="EMAIL ADDRESS" value={accountEmail} onChangeText={setAccountEmail} autoCapitalize="none" keyboardType="email-address" placeholder="you@example.com"/>
         <View style={[s.fieldWrap,{marginTop:5}]}><Text style={s.label}>PASSWORD · 10 CHARACTERS MINIMUM</Text><View style={s.fieldBox}><TextInput value={accountPassword} onChangeText={setAccountPassword} secureTextEntry={!passwordVisible} autoCapitalize="none" autoCorrect={false} placeholder="At least 10 characters" placeholderTextColor={C.faint} accessibilityLabel="Password" style={s.fieldInput}/><Pressable onPress={()=>setPasswordVisible(value=>!value)} accessibilityRole="button" accessibilityLabel={passwordVisible?'Hide password':'Show password'} accessibilityState={{selected:passwordVisible}} style={s.passwordToggle}><View style={s.passwordEye}><View style={s.passwordPupil}/>{!passwordVisible&&<View style={s.passwordSlash}/>}</View></Pressable></View></View>
-        {accountMessage!== 'Sign in or create an account to pair your MetaTrader terminal.'&&<Text style={s.authStatus} accessibilityLiveRegion="polite">{accountMessage}</Text>}
+        {accountMessage!== 'Sign in or create an account to continue.'&&<Text style={s.authStatus} accessibilityLiveRegion="polite">{accountMessage}</Text>}
         <AuthButton onPress={accountRequest} label={accountMode==='register'?'Create account':'Sign in'} />
         <Pressable onPress={()=>{setAccountMode(value=>value==='login'?'register':'login');setAccountMessage('Sign in or create an account to continue.');}} style={s.authSwitch}><Text style={s.authSwitchText}>{accountMode==='login'?"New to Boma? Create an account":"Already have an account? Sign in"}</Text></Pressable>
-        <Pressable onPress={()=>setConnectionGuideOpen(true)} style={s.authSwitch}><Text style={s.authSwitchText}>How to connect MT4 or MT5</Text></Pressable>
       </View>
       <Text style={s.authFooter}>CHART REVIEW · PERSONAL WORKSPACE</Text>
     </View>
-  </ScrollView></KeyboardAvoidingView></SafeAreaView><ConnectionGuideModal visible={connectionGuideOpen} onClose={()=>setConnectionGuideOpen(false)} apiBase={apiBase}/></SafeAreaProvider>;
+  </ScrollView></KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>;
 
   return (
     <SafeAreaProvider><SafeAreaView style={s.app}>
@@ -627,7 +521,7 @@ export default function App() {
             {!isBtcSpot && <Field label="PIP VALUE PER LOT" value={pipValue} onChangeText={setPipValue} keyboardType="decimal-pad" trailing={currency} style={{marginTop:15}}/>}
             <View style={s.sizeResult}><Text style={s.sizeKicker}>ESTIMATED POSITION SIZE</Text><Text style={s.sizeValue}>{positionSize ? isBtcSpot ? `${positionSize.toFixed(6)} BTC` : `${positionSize.toFixed(2)} lots` : '—'}</Text><Text style={s.smallNote}>{isBtcSpot?'Risk capital ÷ stop distance':'Risk capital ÷ stop pips ÷ pip value per lot'}</Text></View>
             <View style={s.riskAmount}><Text style={s.riskAmountText}>RISK CAPITAL · MAX LOSS AT STOP</Text><Text style={s.riskAmountValue}>{money(riskAmount,currency)}</Text></View>
-            <Text style={s.smallNote}>Risk is capped at 5% of your balance. Confirm your balance and contract values in MT5 before trading.</Text>
+            <Text style={s.smallNote}>Risk is capped at 5% of your balance. Confirm your balance and contract values with your broker before trading.</Text>
           </Card>
         </>}
 
@@ -638,9 +532,9 @@ export default function App() {
         </>}
 
         {tab === 'Account' && <>
-          <Text style={s.eyebrowText}>BOMA  /  YOUR WORKSPACE</Text><Text style={s.pageTitle}>Your account</Text><Text style={s.heroSub}>Manage your account and paired MetaTrader terminals.</Text>
+          <Text style={s.eyebrowText}>BOMA  /  YOUR WORKSPACE</Text><Text style={s.pageTitle}>Your account</Text><Text style={s.heroSub}>Manage your account and market alerts.</Text>
           <Card style={s.sectionCard}><Label>ACCOUNT ACCESS</Label><Text style={[s.smallNote,{marginTop:8,marginBottom:12}]}>{accountMessage}</Text>
-            <><Text style={s.accountEmailText}>{accountUser.email}</Text><Label style={{marginTop:18}}>PAIR A TERMINAL</Label><ChoiceRow values={['MT5','MT4']} value={ticketPlatform} onChange={value=>setTicketPlatform(value as 'MT4'|'MT5')} compact/><Button onPress={pairTerminal} style={{marginTop:12}}>Pair {ticketPlatform}</Button>{newDeviceToken!==''&&<><Text style={[s.smallNote,{marginTop:12}]}>Copy this token into the matching MetaTrader EA DeviceToken input. It is shown once.</Text><Text selectable style={s.deviceTokenText}>{newDeviceToken}</Text></>}{pairedDevices.map(device=><View key={device.id} style={s.pairedDeviceRow}><Text style={s.ticketTerminalValue}>{device.label} · {device.platform}</Text><Pressable onPress={()=>Alert.alert('Revoke terminal?', 'It will stop receiving your tickets.', [{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:()=>revokeTerminal(device.id).catch(error=>setAccountMessage(error.message))}])}><Text style={s.revokeText}>Revoke</Text></Pressable></View>)}<Pressable onPress={signOutAccount} style={s.checkButton}><Text style={s.checkButtonText}>Sign out</Text></Pressable></>
+            <><Text style={s.accountEmailText}>{accountUser.email}</Text><Pressable onPress={signOutAccount} style={s.checkButton}><Text style={s.checkButtonText}>Sign out</Text></Pressable></>
           </Card>
           <Card style={s.sectionCard}><Label>MARKET ALERTS</Label><Text style={[s.smallNote,{marginTop:8}]}>Boma checks your selected markets every three minutes. Push alerts are sent only when a new rule-based BUY or SELL setup qualifies.</Text>
             <Label style={{marginTop:18}}>MARKETS · SELECT UP TO SIX</Label><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8}}>{PAIRS.map(market=>{const selected=alertSettings.pairs.includes(market);return <Pressable key={market} onPress={()=>{if(!selected&&alertSettings.pairs.length>=6){setAlertMessage('You can select up to six markets for alerts.');return;}setAlertSettings(current=>({...current,pairs:selected?current.pairs.filter(value=>value!==market):[...current.pairs,market]}));}} accessibilityRole="checkbox" accessibilityState={{checked:selected}} style={[s.choice,selected&&s.choiceSelected]}><Text style={[s.choiceText,selected&&s.choiceTextSelected]}>{market}</Text></Pressable>;})}</View>
@@ -648,7 +542,6 @@ export default function App() {
             <Label style={{marginTop:16}}>TRADING STYLE</Label><ChoiceRow values={HORIZONS} value={alertSettings.trading_style} onChange={value=>setAlertSettings(current=>({...current,trading_style:value,timeframe:(ALERT_FRAMES[value]||[]).includes(current.timeframe)?current.timeframe:ALERT_FRAMES[value][0]}))}/>
             <Text style={[s.smallNote,{marginTop:10}]} accessibilityLiveRegion="polite">{alertMessage}</Text><Button disabled={alertBusy} onPress={()=>saveMarketAlerts(true)} style={{marginTop:12}}>{alertBusy?'Updating alerts…':alertSettings.enabled?'Save alert settings':'Enable push alerts'}</Button>{alertSettings.enabled&&<Pressable disabled={alertBusy} onPress={()=>saveMarketAlerts(false)} style={s.checkButton}><Text style={s.checkButtonText}>Turn off alerts</Text></Pressable>}
           </Card>
-          <Pressable onPress={()=>setConnectionGuideOpen(true)} style={s.accountGuideLink}><Text style={s.detailsToggleText}>How to connect MT4 or MT5</Text><Text style={s.detailsChevron}>↗</Text></Pressable>
         </>}
       </Animated.ScrollView>
 
@@ -661,29 +554,12 @@ export default function App() {
 
 
 
-      <Modal visible={analysisSheetOpen} animationType="slide" transparent onRequestClose={()=>tradeTicketOpen?setTradeTicketOpen(false):setAnalysisSheetOpen(false)}>
-        <View style={s.modalShade}><Pressable style={StyleSheet.absoluteFill} onPress={()=>tradeTicketOpen?setTradeTicketOpen(false):setAnalysisSheetOpen(false)} accessibilityLabel="Close analysis sheet"/><View style={s.analysisSheet}>
-          <View style={s.sheetGrip}/><View style={s.sheetHeader}><View><Label>{tradeTicketOpen?'METATRADER BRIDGE':loading&&!analysis?'ANALYSIS IN PROGRESS':'CHART READ'}</Label><Text style={s.sheetTitle}>{tradeTicketOpen?'Review trade ticket':loading&&!analysis?'Reading your chart':'Your analysis'}</Text></View><View style={s.sheetActions}>{tradeTicketOpen&&<Pressable onPress={()=>setTradeTicketOpen(false)} style={s.backSheetButton}><Text style={s.backSheetText}>Analysis</Text></Pressable>}<Pressable onPress={()=>{setAnalysisSheetOpen(false);setTradeTicketOpen(false);}} style={s.closeButton} accessibilityLabel="Close analysis"><Text style={s.closeText}>×</Text></Pressable></View></View>
-          <ScrollView key={tradeTicketOpen?'ticket':'analysis'} style={s.analysisSheetScroll} contentContainerStyle={s.analysisSheetContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            {analysis&&!tradeTicketOpen&&<AnalysisCard data={analysis} pair={pair} timeframe={timeframe} onSave={addToJournal} onTrade={openTradeTicket}/>}
+      <Modal visible={analysisSheetOpen} animationType="slide" transparent onRequestClose={()=>setAnalysisSheetOpen(false)}>
+        <View style={s.modalShade}><Pressable style={StyleSheet.absoluteFill} onPress={()=>setAnalysisSheetOpen(false)} accessibilityLabel="Close analysis sheet"/><View style={s.analysisSheet}>
+          <View style={s.sheetGrip}/><View style={s.sheetHeader}><View><Label>{loading&&!analysis?'ANALYSIS IN PROGRESS':'CHART READ'}</Label><Text style={s.sheetTitle}>{loading&&!analysis?'Reading your chart':'Your analysis'}</Text></View><View style={s.sheetActions}><Pressable onPress={()=>{setAnalysisSheetOpen(false);}} style={s.closeButton} accessibilityLabel="Close analysis"><Text style={s.closeText}>×</Text></Pressable></View></View>
+          <ScrollView style={s.analysisSheetScroll} contentContainerStyle={s.analysisSheetContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {analysis&&<AnalysisCard data={analysis} pair={pair} timeframe={timeframe} onSave={addToJournal}/>}
             {loading&&!analysis&&<View style={s.analysisLoading}><ActivityIndicator color={C.green}/><Text style={s.progressTitle}>Checking the chart, structure, and levels…</Text></View>}
-            {analysis&&tradeTicketOpen&&<View style={s.ticketForm}>
-              <Text style={s.ticketIntro}>Use a connected desktop MetaTrader terminal. Enter the exact symbol shown in Market Watch (Exness may use BTCUSDTm). Start with a demo account and verify every level.</Text>
-              <Label style={{marginTop:12}}>TERMINAL</Label><Pressable onPress={()=>setTicketPlatformOpen(open=>!open)} accessibilityRole="button" accessibilityLabel={`Terminal ${ticketPlatform}. Choose terminal.`} accessibilityState={{expanded:ticketPlatformOpen}} style={s.ticketTerminalSelect}><View><Text style={s.ticketTerminalValue}>{ticketPlatform}</Text><Text style={s.ticketTerminalHint}>{ticketPlatform==='MT5'?'MetaTrader 5':'MetaTrader 4'}</Text></View><Text style={s.ticketTerminalChevron}>{ticketPlatformOpen?'⌃':'⌄'}</Text></Pressable>
-              {ticketPlatformOpen&&<View style={s.ticketTerminalMenu}>{(['MT5','MT4'] as const).map(platform=><Pressable key={platform} onPress={()=>{setTicketPlatform(platform);setTicketPlatformOpen(false);}} accessibilityRole="radio" accessibilityState={{selected:ticketPlatform===platform}} style={[s.ticketTerminalOption,ticketPlatform===platform&&s.ticketTerminalOptionSelected]}><View><Text style={s.ticketTerminalValue}>{platform}</Text><Text style={s.ticketTerminalHint}>{platform==='MT5'?'MetaTrader 5':'MetaTrader 4'}</Text></View>{ticketPlatform===platform&&<Text style={s.ticketOptionCheck}>✓</Text>}</Pressable>)}</View>}
-              <Label style={{marginTop:12}}>EXECUTION</Label><ChoiceRow values={['MARKET','LIMIT','STOP']} value={ticketOrderType} onChange={value=>setTicketOrderType(value as 'MARKET'|'LIMIT'|'STOP')} compact/>
-              <View style={s.ticketFieldsRow}><Field label="BROKER SYMBOL · EXACT NAME" value={ticketSymbol} onChangeText={setTicketSymbol} placeholder="e.g. BTCUSDTm" autoCapitalize="characters"/><Field label="VOLUME · LOTS" value={ticketLots} onChangeText={setTicketLots} keyboardType="decimal-pad"/></View>
-              <View style={s.ticketFieldsRow}><Field label="ENTRY / REFERENCE" value={ticketEntry} onChangeText={setTicketEntry} keyboardType="decimal-pad"/><Field label="STOP LOSS" value={ticketStop} onChangeText={setTicketStop} keyboardType="decimal-pad"/></View>
-              <Label style={{marginTop:12}}>TAKE PROFIT</Label><View style={s.targetOptions}>{[1,2,3].map(target=>{const key=`take_profit_${target}` as 'take_profit_1'|'take_profit_2'|'take_profit_3';const available=Boolean(analysis[key]);return <Pressable key={target} disabled={!available} onPress={()=>{setTicketTargetChoice(target);setTicketTakeProfit(numericPrice(analysis[key]));}} style={[s.targetOption,ticketTargetChoice===target&&s.targetOptionSelected,!available&&s.targetOptionDisabled]}><Text style={[s.targetOptionText,ticketTargetChoice===target&&s.targetOptionTextSelected]}>TP {target}</Text></Pressable>;})}</View>
-              <Field label="TAKE-PROFIT PRICE" value={ticketTakeProfit} onChangeText={setTicketTakeProfit} keyboardType="decimal-pad"/>
-              <Label style={{marginTop:12}}>PAIRED TERMINAL</Label>
-              {!accountToken&&<Text style={s.smallNote}>Sign in and pair a terminal under Account before submitting tickets.</Text>}
-              {pairedDevices.filter(device=>device.platform===ticketPlatform).map(device=><Pressable key={device.id} onPress={()=>setTicketDeviceId(device.id)} accessibilityRole="radio" accessibilityState={{selected:ticketDeviceId===device.id}} style={[s.ticketTerminalOption,ticketDeviceId===device.id&&s.ticketTerminalOptionSelected]}><View><Text style={s.ticketTerminalValue}>{device.label} · {device.id.slice(-4).toUpperCase()}</Text><Text style={s.ticketTerminalHint}>{device.platform} · paired to your account</Text></View>{ticketDeviceId===device.id&&<Text style={s.ticketOptionCheck}>✓</Text>}</Pressable>)}
-              <Pressable onPress={()=>setTicketConfirmed(value=>!value)} accessibilityRole="checkbox" accessibilityState={{checked:ticketConfirmed}} style={s.ticketConfirm}><View style={[s.ticketCheck,ticketConfirmed&&s.ticketCheckOn]}>{ticketConfirmed&&<Text style={s.ticketCheckMark}>✓</Text>}</View><Text style={s.ticketConfirmText}>I confirmed this is a demo account, and checked the pair, direction, volume, order type, entry, stop loss, and target.</Text></Pressable>
-              <Text style={s.ticketStatus} accessibilityLiveRegion="polite">{ticketStatus}</Text>
-              <Button onPress={submitTradeTicket} disabled={ticketSubmitting||!accountToken||!ticketDeviceId||!ticketConfirmed||!ticketSymbol.trim()||!ticketLots||!ticketEntry||!ticketStop||!ticketTakeProfit} style={{marginTop:12}}>{ticketSubmitting?'Queueing ticket…':`Queue reviewed ticket for ${ticketPlatform}`}</Button>
-              <Text style={s.ticketFootnote}>The desktop Boma Bridge EA must be connected. Its default settings reject live-account orders. Verify any accepted ticket in MetaTrader.</Text>
-            </View>}
           </ScrollView>
         </View></View>
       </Modal>
@@ -706,7 +582,7 @@ export default function App() {
         </View></View>
       </Modal>
 
-      <ConnectionGuideModal visible={connectionGuideOpen} onClose={()=>setConnectionGuideOpen(false)} apiBase={apiBase}/>
+      
 
     </SafeAreaView></SafeAreaProvider>
   );
@@ -722,30 +598,7 @@ function Label({children,style}:{children:React.ReactNode;style?:any}) { return 
 function Button({children,onPress,disabled=false,compact=false,style}:{children:React.ReactNode;onPress:()=>void;disabled?:boolean;compact?:boolean;style?:any}) { return <Pressable onPress={onPress} disabled={disabled} style={({pressed})=>[s.button,compact&&s.buttonCompact,disabled&&s.buttonDisabled,pressed&&!disabled&&s.buttonPressed,style]}><Text style={s.buttonText}>{children}</Text></Pressable>; }
 function ChoiceRow({values,value,onChange,compact=false}:{values:string[];value:string;onChange:(value:string)=>void;compact?:boolean}) { return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRow}>{values.map(item=><Pressable key={item} onPress={()=>onChange(item)} style={[s.choice,compact&&s.choiceCompact,value===item&&s.choiceSelected]}><Text style={[s.choiceText,value===item&&s.choiceTextSelected]}>{item}</Text></Pressable>)}</ScrollView>; }
 function Field({label,value,onChangeText,keyboardType='default',trailing,placeholder,autoCapitalize='none',secureTextEntry,style}:{label:string;value:string;onChangeText:(value:string)=>void;keyboardType?:any;trailing?:string;placeholder?:string;autoCapitalize?:any;secureTextEntry?:boolean;style?:any}) { return <View style={[s.fieldWrap,style]}><Text style={s.label}>{label}</Text><View style={s.fieldBox}><TextInput value={value} onChangeText={onChangeText} keyboardType={keyboardType} placeholder={placeholder} placeholderTextColor={C.faint} autoCapitalize={autoCapitalize} autoCorrect={false} secureTextEntry={secureTextEntry} style={s.fieldInput}/>{trailing&&<Text style={s.fieldTrailing}>{trailing}</Text>}</View></View>; }
-function ConnectionGuideModal({visible,onClose,apiBase}:{visible:boolean;onClose:()=>void;apiBase:string}) {
-  const [platform,setPlatform]=useState<'MT4'|'MT5'>('MT5');
-  const extension=platform==='MT5'?'mq5':'mq4';
-  const terminalFolder=platform==='MT5'?'MQL5':'MQL4';
-  const baseUrl=apiBase||'https://boma-mu.vercel.app';
-  return <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-    <View style={s.modalShade}><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close MetaTrader connection guide"/><View style={s.connectionGuideSheet}>
-      <View style={s.sheetGrip}/><View style={s.sheetHeader}><View><Label>TERMINAL SETUP</Label><Text style={s.sheetTitle}>Connect MetaTrader</Text></View><Pressable onPress={onClose} style={s.closeButton} accessibilityLabel="Close guide"><Text style={s.closeText}>×</Text></Pressable></View>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.connectionGuideContent}>
-        <ChoiceRow values={['MT5','MT4']} value={platform} onChange={value=>setPlatform(value as 'MT4'|'MT5')} compact/>
-        <Pressable onPress={()=>Linking.openURL(`${baseUrl}/metatrader/BomaBridge${platform}.${extension}`)} style={s.guideDownload}><Text style={s.guideDownloadText}>Download {platform} bridge · .{extension}</Text><Text style={s.pairSelectChevron}>↗</Text></Pressable>
-        <Text style={s.guideIntro}>Use the desktop terminal for the platform you pair. Boma creates a private DeviceToken for each terminal.</Text>
-        <GuideStep number="1" title="Pair your terminal in Boma" body={`Sign in, open Account, choose ${platform}, tap Pair ${platform}, and copy the one-time DeviceToken.`}/>
-        <GuideStep number="2" title="Install and compile the bridge" body={`In ${platform}, open File → Open Data Folder → ${terminalFolder} → Experts. Put the downloaded file there. Open MetaEditor from Tools, open BomaBridge${platform}.${extension}, and click Compile.`}/>
-        <GuideStep number="3" title="Allow Boma in MetaTrader" body={`Open Tools → Options → Expert Advisors. Enable automated trading and allow WebRequest for ${baseUrl}.`}/>
-        <GuideStep number="4" title="Attach and pair the EA" body={`From View → Navigator → Expert Advisors, attach BomaBridge${platform} to a chart. In Inputs, enter the DeviceToken you copied. Keep BomaApiRoot set to ${baseUrl}.`}/>
-        <GuideStep number="5" title="Confirm the connection" body={`Enable ${platform==='MT5'?'Algo Trading':'AutoTrading'}. In Toolbox → Experts, look for “Boma Bridge ${platform} ready”. Leave the desktop terminal open.`}/>
-        <Text style={s.guideFootnote}>Start with a demo account. Verify each ticket in MetaTrader. Never share your DeviceToken.</Text>
-      </ScrollView>
-    </View></View>
-  </Modal>;
-}
-function GuideStep({number,title,body}:{number:string;title:string;body:string}) { return <View style={s.guideStep}><Text style={s.guideStepNumber}>{number}</Text><View style={{flex:1}}><Text style={s.guideStepTitle}>{title}</Text><Text style={s.guideStepBody}>{body}</Text></View></View>; }
-function AnalysisCard({data,pair,timeframe,onSave,onTrade}:{data:Analysis;pair:string;timeframe:string;onSave:()=>void;onTrade:()=>void}) {
+function AnalysisCard({data,pair,timeframe,onSave}:{data:Analysis;pair:string;timeframe:string;onSave:()=>void}) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const decision = data.tradeable_setup ? data.direction==='bullish'?'BUY':'SELL' : 'WAIT';
   const color = decision==='BUY'?C.greenText:decision==='SELL'?C.red:C.amber;
@@ -758,7 +611,6 @@ function AnalysisCard({data,pair,timeframe,onSave,onTrade}:{data:Analysis;pair:s
     <Pressable onPress={()=>setDetailsOpen(value=>!value)} style={s.detailsToggle} accessibilityRole="button" accessibilityState={{expanded:detailsOpen}}><Text style={s.detailsToggleText}>{detailsOpen?'Hide details':'View analysis details'}</Text><Text style={s.detailsChevron}>{detailsOpen?'⌃':'⌄'}</Text></Pressable>
     {detailsOpen&&<View style={s.detailsContent}><Text style={s.reasonTitle}>Market structure · {data.market_structure||'Not clear'}</Text><Text style={s.reasonTitle}>Risk level · {data.risk_level||'Unassessed'}</Text>{data.take_profit_2&&<Text style={s.reasonBody}>Take profit 2 · {price(data.take_profit_2)}</Text>}{data.take_profit_3&&<Text style={s.reasonBody}>Take profit 3 · {price(data.take_profit_3)}</Text>}<Text style={s.reasonTitle}>Chart observations</Text><Text style={s.reasonBody}>{(data.observations||[]).join(' · ')||data.setup||'No observations returned.'}</Text>{data.independent_quote?.attribution&&<Pressable onPress={()=>Linking.openURL(data.independent_quote!.attribution!.url)}><Text style={s.reasonBody}>{data.independent_quote.attribution.text} ↗</Text></Pressable>}<Text style={s.reasonTitle}>Confirmation & invalidation</Text><Text style={s.reasonBody}>Confirm · {data.confirmation||'Wait for confirmation.'}</Text><Text style={s.reasonBody}>Invalidation · {data.invalidation||'Not readable'}</Text>{data.caution&&<Text style={s.reasonBody}>{data.caution}</Text>}</View>}
     <Button onPress={onSave} style={{marginTop:13}}>＋ Save plan to journal</Button>
-    {data.tradeable_setup&&<Button onPress={onTrade} style={{marginTop:8,backgroundColor:C.darkGreen}}>↗ Review MT4 / MT5 ticket</Button>}
   </View>;
 }
 function LevelCard({title,value,tone}:{title:string;value:string;tone?:'red'|'green'}) { return <View style={s.levelCard}><Text style={s.label}>{title}</Text><Text style={[s.levelCardValue,tone==='red'&&{color:C.red},tone==='green'&&{color:C.greenText}]} numberOfLines={2}>{value}</Text></View>; }

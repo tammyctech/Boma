@@ -24,7 +24,6 @@ Boma helps you review market charts and organize a trading plan.
 • Estimate position size from your balance, risk amount, and stop distance.
 • Save analysis plans in a journal stored on your device.
 • Set market alerts for selected pairs and timeframes.
-• Pair a desktop MetaTrader 4 or MetaTrader 5 terminal to send a reviewed trade ticket.
 
 Boma provides informational market analysis, not personalized financial advice. Market data and analysis can be incomplete, delayed, or different from your broker's prices. Trading involves risk and can result in loss. Verify the instrument, quote, contract specifications, order levels, and risk on your own platform before acting. Boma does not guarantee results. A trade ticket is sent to a paired terminal, where execution depends on the terminal and its settings.
 

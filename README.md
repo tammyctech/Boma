@@ -17,7 +17,7 @@ Requirements: Python 3.10 or newer and an OpenAI or OpenRouter API key for live 
 
 ## Mobile app
 
-The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for live market data, position sizing, a device-local plan journal, confirmed MT4/MT5 ticket queueing through the desktop bridge, and scheduled market alerts. See [mobile/README.md](mobile/README.md) for app setup and [ALERTS_SETUP.md](ALERTS_SETUP.md) to configure the three-minute scheduler and push credentials. Remote alerts require an EAS-installed mobile build; Expo Go is not supported.
+The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for live market data, position sizing, a device-local plan journal, and scheduled market alerts. See [mobile/README.md](mobile/README.md) for app setup and [ALERTS_SETUP.md](ALERTS_SETUP.md) to configure the three-minute scheduler and push credentials. Remote alerts require an EAS-installed mobile build; Expo Go is not supported.
 
 ## Deploy to Vercel
 
@@ -34,20 +34,11 @@ The native iOS and Android Expo app is in `mobile/`. It uses the Vercel API for 
 - Position sizing from balance, risk, stop distance, currency, and user-supplied pip value per standard lot; risk defaults to 1% and can be set up to 5% per trade.
 - On-device trade journal for saving plans and tracking outcomes.
 - Opt-in server-side market scans every three minutes with Expo mobile push alerts for new qualifying BUY/SELL setups. Alerts are deduplicated, include entry/stop/target levels, and never submit orders.
-- Optional authenticated Exness MT4/MT5 execution bridge with user-confirmed tickets and platform-specific desktop EAs.
 - `/api/market/candles` and `/api/analyze/live` power the apps. The server retains `/api/analyze` for existing clients that submit chart images.
 
-## MetaTrader order bridge
-
-The MetaTrader bridge uses individual Boma accounts and terminal credentials. In Vercel, configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; the same Upstash database stores account records, expiring sessions, paired terminal credentials, and isolated ticket queues. Users create an account in Boma, pair MT4 or MT5, and enter the displayed one-time device token in that terminal's `DeviceToken` EA input. The token is stored by Boma only as a SHA-256 digest and can be invalidated by revoking the terminal. Never share it or commit it to Git. The former shared `BOMA_TRADE_BRIDGE_TOKEN` setting is no longer used.
+## Accounts
 
 Account passwords are salted and hashed with PBKDF2-HMAC-SHA256. Sessions expire after 30 days and are persisted in browser local storage by the web client and in `SecureStore` by the mobile app. Sign-up and sign-in requests are rate-limited. Email verification and password recovery are not included yet. Because Redis stores account credentials, use a private production Upstash database and keep its REST token server-side in Vercel.
-
-Install `metatrader/BomaBridgeMT4.mq4` only in MT4 and `metatrader/BomaBridgeMT5.mq5` only in MT5. Compile the matching file in MetaEditor, attach it once to a chart in the corresponding desktop terminal, set the Boma deployment URL and that terminal's `DeviceToken`, and allow that exact HTTPS URL under the terminal's Expert Advisors WebRequest settings. Keep the terminal open and connected. Web and mobile MetaTrader terminals cannot run these EAs.
-
-Both EAs refuse real-account orders by default. First use an Exness demo account and leave `AllowLiveOrders=false`. After verifying the terminal logs and ticket behavior, the user may explicitly enable real-account orders in the EA inputs. Every ticket still needs confirmation in Boma. Market orders use the latest terminal quote; limit and stop orders use the reviewed entry. The EA rejects repeated tickets, invalid stops, unsupported symbols, broker lot-rule violations, insufficient margin, and estimated stop losses above the selected 1% maximum. Slippage, spread changes, commissions, gaps, and broker execution can still change the actual loss.
-
-The account's actual broker symbol must be entered in the Boma ticket (for example, a symbol with a broker suffix). Never assume BTC/USDT is interchangeable with BTC/USD. The terminal is authoritative for its contract and quote; every plan must be checked before sending.
 
 ## Limits
 

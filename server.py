@@ -1617,40 +1617,6 @@ class BomaHandler(BaseHTTPRequestHandler):
         except RuntimeError as error:
             self.send_json(503, {"error": str(error)})
 
-    def do_pairing(self):
-        try:
-            user = self.require_user()
-            if not user:
-                return
-            payload = self.read_json_body()
-            platform = self.choice(payload.get("platform", ""), ("MT4", "MT5"), "MetaTrader platform")
-            device_token = secrets.token_urlsafe(32)
-            device_id = uuid.uuid4().hex[:16]
-            label = str(payload.get("label", platform))[:48]
-            device = {"id": device_id, "user_id": user["id"], "platform": platform, "label": label, "token_digest": self.token_digest(device_token)}
-            redis_command("SET", f"boma:device:token:{self.token_digest(device_token)}", json.dumps(device), "EX", 31536000)
-            redis_command("SET", f"boma:device:{device_id}", json.dumps(device), "EX", 31536000)
-            redis_command("LPUSH", f"boma:user:devices:{user['id']}", device_id)
-            self.send_json(201, {"device": {"id": device_id, "platform": platform, "label": label}, "device_token": device_token})
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self.send_json(400, {"error": "Send valid JSON."})
-        except ValueError as error:
-            self.send_json(400, {"error": str(error)})
-        except RuntimeError as error:
-            self.send_json(503, {"error": str(error)})
-
-    def require_device(self, platform):
-        token = self.headers.get("X-Boma-Device-Token", "").strip()
-        if not token:
-            self.send_json(401, {"error": "Pair this MetaTrader terminal with a Boma account first."})
-            return None
-        raw = self.redis_text(redis_command("GET", f"boma:device:token:{self.token_digest(token)}"))
-        device = json.loads(raw) if raw else None
-        if not device or device.get("platform") != platform:
-            self.send_json(403, {"error": "This terminal credential is invalid or belongs to another platform."})
-            return None
-        return device
-
     def do_GET(self):
         path = self.api_path()
         if path == "/api/cron/scan-alerts":
@@ -1698,29 +1664,6 @@ class BomaHandler(BaseHTTPRequestHandler):
             if user:
                 self.send_json(200, {"user": user})
             return
-        if path == "/api/trading/devices":
-            user = self.require_user()
-            if not user:
-                return
-            try:
-                ids = redis_command("LRANGE", f"boma:user:devices:{user['id']}", 0, 99) or []
-                devices = []
-                for device_id in ids:
-                    raw = self.redis_text(redis_command("GET", f"boma:device:{device_id}"))
-                    if raw:
-                        device = json.loads(raw)
-                        device.pop("token_digest", None)
-                        devices.append(device)
-                self.send_json(200, {"devices": devices})
-            except RuntimeError as error:
-                self.send_json(503, {"error": str(error)})
-            return
-        if path == "/api/trading/next":
-            self.do_trade_next()
-            return
-        if path == "/api/trading/status":
-            self.do_trade_status()
-            return
         relative = unquote(path.lstrip("/")) or "index.html"
         parts = Path(relative).parts
         if any(part.startswith(".") for part in parts) or relative.lower().endswith((".py", ".pyc")):
@@ -1760,39 +1703,11 @@ class BomaHandler(BaseHTTPRequestHandler):
                     return
             self.send_json(200, {"ok": True})
             return
-        if path == "/api/trading/pairings":
-            self.do_pairing()
-            return
         if path == "/api/alerts/settings":
             self.do_alert_settings_save()
             return
         if path == "/api/alerts/push-token":
             self.do_alert_push_token()
-            return
-        if path == "/api/trading/revoke_device":
-            user = self.require_user()
-            if not user:
-                return
-            try:
-                payload = self.read_json_body()
-                device_id = str(payload.get("device_id", ""))
-                device_raw = self.redis_text(redis_command("GET", f"boma:device:{device_id}"))
-                device = json.loads(device_raw) if device_raw else None
-                if not device or device.get("user_id") != user["id"]:
-                    self.send_json(404, {"error": "Paired terminal not found."})
-                    return
-                redis_command("DEL", f"boma:device:token:{device.get('token_digest', '')}", f"boma:device:{device_id}")
-                self.send_json(200, {"ok": True})
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                self.send_json(400, {"error": "Send valid JSON."})
-            except RuntimeError as error:
-                self.send_json(503, {"error": str(error)})
-            return
-        if path == "/api/trading/intents":
-            self.do_trade_intent()
-            return
-        if path == "/api/trading/ack":
-            self.do_trade_ack()
             return
         if path in ("/api/analyze/live", "/api/analyze-live"):
             self.do_live_analysis()
@@ -1936,15 +1851,6 @@ class BomaHandler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             self.send_json(500, {"error": "Unexpected live-analysis error. Try again."})
 
-    def read_trade_payload(self) -> dict:
-        raw_length = self.headers.get("Content-Length", "0")
-        if not raw_length.isdigit() or int(raw_length) <= 0 or int(raw_length) > 16 * 1024:
-            raise ValueError("The trade request is invalid.")
-        payload = json.loads(self.rfile.read(int(raw_length)).decode("utf-8"))
-        if not isinstance(payload, dict):
-            raise ValueError("The trade request is invalid.")
-        return payload
-
     @staticmethod
     def redis_text(value):
         if value is None:
@@ -1952,173 +1858,6 @@ class BomaHandler(BaseHTTPRequestHandler):
         if isinstance(value, bytes):
             return value.decode("utf-8")
         return str(value)
-
-    def do_trade_intent(self):
-        user = self.require_user()
-        if not user:
-            return
-        try:
-            payload = self.read_trade_payload()
-            platform = self.choice(payload.get("platform", ""), ("MT4", "MT5"), "MetaTrader platform")
-            device_id = str(payload.get("device_id", ""))
-            if device_id:
-                raw_device = self.redis_text(redis_command("GET", f"boma:device:{device_id}"))
-                device = json.loads(raw_device) if raw_device else None
-                if not device or device.get("user_id") != user["id"] or device.get("platform") != platform:
-                    raise ValueError("Select a MetaTrader terminal paired to this account and platform.")
-            else:
-                ids = redis_command("LRANGE", f"boma:user:devices:{user['id']}", 0, 99) or []
-                device = None
-                for candidate_id in ids:
-                    raw_device = self.redis_text(redis_command("GET", f"boma:device:{candidate_id}"))
-                    if raw_device:
-                        candidate = json.loads(raw_device)
-                        if candidate.get("platform") == platform:
-                            device = candidate
-                            break
-                if not device:
-                    raise ValueError("Pair an MT4 or MT5 terminal to your account before sending a ticket.")
-                device_id = device["id"]
-            instrument = self.choice(payload.get("instrument", ""), tuple(LIVE_SYMBOLS), "trading pair")
-            direction = self.choice(payload.get("direction", ""), ("BUY", "SELL"), "trade direction")
-            order_type = self.choice(payload.get("order_type", ""), ("MARKET", "LIMIT", "STOP"), "order type")
-            broker_symbol = str(payload.get("broker_symbol", "")).strip()
-            if not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", broker_symbol):
-                raise ValueError("Enter the exact broker symbol shown in MetaTrader.")
-            entry = self.number(str(payload.get("entry", "")), "entry price", 0.00000001, 1_000_000_000)
-            stop = self.number(str(payload.get("stop_loss", "")), "stop-loss price", 0.00000001, 1_000_000_000)
-            target = self.number(str(payload.get("take_profit", "")), "take-profit price", 0.00000001, 1_000_000_000)
-            lots = self.number(str(payload.get("lots", "")), "lot size", 0.00000001, 1000)
-            balance = self.number(str(payload.get("balance", "")), "account balance", 0.01, 1_000_000_000)
-            risk_percent = self.number(str(payload.get("risk_percent", "")), "risk percentage", 0.01, 5)
-            if direction == "BUY":
-                risk_distance, reward_distance = entry - stop, target - entry
-            else:
-                risk_distance, reward_distance = stop - entry, entry - target
-            if risk_distance <= 0 or reward_distance <= 0:
-                raise ValueError("The stop and target must be on the correct side of the entry.")
-            if reward_distance / risk_distance < 2:
-                raise ValueError("The selected take-profit must keep risk-to-reward at 1:2 or better.")
-            ticket_id = uuid.uuid4().hex[:24]
-            ticket = {
-                "id": ticket_id, "platform": platform, "instrument": instrument,
-                "user_id": user["id"], "device_id": device_id,
-                "broker_symbol": broker_symbol, "direction": direction, "order_type": order_type,
-                "entry": entry, "stop_loss": stop, "take_profit": target, "lots": lots,
-                "balance": balance, "risk_percent": risk_percent,
-                "created_at": int(time.time()), "status": "queued",
-            }
-            ticket_key = f"boma:trade:ticket:{ticket_id}"
-            redis_command("SET", ticket_key, json.dumps(ticket, separators=(",", ":")), "EX", 86400)
-            redis_command("SET", f"boma:trade:status:{ticket_id}", json.dumps({"status": "queued", "message": "Waiting for the matching MetaTrader terminal."}), "EX", 86400)
-            redis_command("LPUSH", f"boma:trade:queue:{device_id}", ticket_id)
-            self.send_json(201, {"id": ticket_id, "status": "queued", "platform": platform})
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self.send_json(400, {"error": "Send the trade ticket as valid JSON."})
-        except ValueError as error:
-            self.send_json(400, {"error": str(error)})
-        except RuntimeError as error:
-            self.send_json(503, {"error": str(error)})
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
-            self.send_json(500, {"error": "Could not queue this trade ticket."})
-
-    def do_trade_next(self):
-        try:
-            query = parse_qs(urlparse(self.path).query)
-            platform = self.choice(query.get("platform", [""])[0], ("MT4", "MT5"), "MetaTrader platform")
-            device = self.require_device(platform)
-            if not device:
-                return
-            active_key, queue_key = f"boma:trade:active:{device['id']}", f"boma:trade:queue:{device['id']}"
-            lease_script = "local id=redis.call('GET',KEYS[1]); if id then redis.call('EXPIRE',KEYS[1],600); return id end; id=redis.call('RPOP',KEYS[2]); if id then redis.call('SET',KEYS[1],id,'EX',600) end; return id"
-            ticket_id = self.redis_text(redis_command("EVAL", lease_script, 2, active_key, queue_key))
-            if not ticket_id:
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", "4")
-                self.end_headers()
-                self.wfile.write(b"WAIT")
-                return
-            ticket_raw = self.redis_text(redis_command("GET", f"boma:trade:ticket:{ticket_id}"))
-            if not ticket_raw:
-                raise RuntimeError("The pending ticket expired. Submit a fresh order from Boma.")
-            ticket = json.loads(ticket_raw)
-            values = ["TICKET", ticket["id"], ticket["broker_symbol"], ticket["direction"], ticket["order_type"], ticket["entry"], ticket["stop_loss"], ticket["take_profit"], ticket["lots"], ticket["balance"], ticket["risk_percent"]]
-            body = "|".join(str(value) for value in values).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        except ValueError as error:
-            self.send_json(400, {"error": str(error)})
-        except RuntimeError as error:
-            self.send_json(503, {"error": str(error)})
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
-            self.send_json(500, {"error": "Could not retrieve a trade ticket."})
-
-    def do_trade_ack(self):
-        try:
-            payload = self.read_trade_payload()
-            platform = self.choice(payload.get("platform", ""), ("MT4", "MT5"), "MetaTrader platform")
-            device = self.require_device(platform)
-            if not device:
-                return
-            ticket_id = str(payload.get("id", ""))
-            if not re.fullmatch(r"[a-f0-9]{24}", ticket_id):
-                raise ValueError("The trade ticket ID is invalid.")
-            status = self.choice(payload.get("status", ""), ("sent", "rejected"), "execution status")
-            message = re.sub(r"[^A-Za-z0-9 .,;:_/-]", "", str(payload.get("message", "")))[:180]
-            status_json = json.dumps({"status": status, "message": message, "updated_at": int(time.time())}, separators=(",", ":"))
-            ack_script = "if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end; redis.call('DEL',KEYS[1]); redis.call('SET',KEYS[2],ARGV[2],'EX',86400); return 1"
-            ticket_raw = self.redis_text(redis_command("GET", f"boma:trade:ticket:{ticket_id}"))
-            ticket = json.loads(ticket_raw) if ticket_raw else None
-            if not ticket or ticket.get("device_id") != device["id"]:
-                raise ValueError("This ticket does not belong to the paired MetaTrader terminal.")
-            accepted = redis_command("EVAL", ack_script, 2, f"boma:trade:active:{device['id']}", f"boma:trade:status:{ticket_id}", ticket_id, status_json)
-            if int(accepted or 0) != 1:
-                raise ValueError("This ticket is no longer active on that MetaTrader terminal.")
-            self.send_json(200, {"ok": True, "status": status})
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self.send_json(400, {"error": "Send the execution response as valid JSON."})
-        except ValueError as error:
-            self.send_json(400, {"error": str(error)})
-        except RuntimeError as error:
-            self.send_json(503, {"error": str(error)})
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
-            self.send_json(500, {"error": "Could not acknowledge this trade ticket."})
-
-    def do_trade_status(self):
-        user = self.require_user()
-        if not user:
-            return
-        try:
-            query = parse_qs(urlparse(self.path).query)
-            ticket_id = query.get("id", [""])[0]
-            if not re.fullmatch(r"[a-f0-9]{24}", ticket_id):
-                raise ValueError("The trade ticket ID is invalid.")
-            ticket_raw = self.redis_text(redis_command("GET", f"boma:trade:ticket:{ticket_id}"))
-            ticket = json.loads(ticket_raw) if ticket_raw else None
-            if not ticket or ticket.get("user_id") != user["id"]:
-                self.send_json(404, {"error": "Trade ticket not found or expired."})
-                return
-            status_raw = self.redis_text(redis_command("GET", f"boma:trade:status:{ticket_id}"))
-            if not status_raw:
-                self.send_json(404, {"error": "Trade ticket not found or expired."})
-                return
-            self.send_json(200, json.loads(status_raw))
-        except ValueError as error:
-            self.send_json(400, {"error": str(error)})
-        except RuntimeError as error:
-            self.send_json(503, {"error": str(error)})
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
-            self.send_json(500, {"error": "Could not read trade status."})
 
     @staticmethod
     def number(value: str | None, label: str, minimum: float, maximum: float) -> float:

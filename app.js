@@ -4,7 +4,6 @@ const toast = document.querySelector('#toast');
 const apiStatus = document.querySelector('#api-status');
 const journalModal = document.querySelector('#journal-modal');
 const riskModal = document.querySelector('#risk-modal');
-const tradeModal = document.querySelector('#trade-modal');
 const accountModal = document.querySelector('#account-modal');
 const pairPickerModal = document.querySelector('#pair-picker-modal');
 const pairPickerTrigger = document.querySelector('#pair-picker-trigger');
@@ -138,17 +137,14 @@ mobilePinForgot?.addEventListener('click', async () => {
   localStorage.removeItem(MOBILE_PIN_KEY);
   localStorage.removeItem(AUTH_TOKEN_KEY);
   sessionStorage.removeItem(AUTH_TOKEN_KEY);
-  mobilePinRecord = null; signedInUser = null; pairedDevices = []; accountMode = 'login';
+  mobilePinRecord = null; signedInUser = null; accountMode = 'login';
   marketAlertSettings = {enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false};
-  const pairStatus = document.querySelector('#pair-status');
   const alertStatus = document.querySelector('#alert-status');
   const accountStatus = document.querySelector('#account-status');
   const accountPassword = document.querySelector('#account-password');
-  if (pairStatus) pairStatus.textContent = 'Paired terminals are private to this account.';
   if (alertStatus) alertStatus.textContent = 'Choose markets to monitor.';
   if (accountStatus) accountStatus.textContent = 'Create an account or sign in.';
   if (accountPassword) accountPassword.value = '';
-  tradeModal?.classList.add('hidden');
   journalModal?.classList.add('hidden');
   riskModal?.classList.add('hidden');
   renderAccount();
@@ -188,7 +184,6 @@ let pairPickerCloseTimer;
 let horizonPickerCloseTimer;
 let accountMode = 'login';
 let signedInUser = null;
-let pairedDevices = [];
 let marketAlertSettings = {enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false};
 
 const AUTH_TOKEN_KEY = 'boma.auth.token';
@@ -201,13 +196,9 @@ function renderAccount() {
   document.querySelector('#account-form').classList.toggle('hidden', signedIn);
   document.querySelector('#account-signed-in').classList.toggle('hidden', !signedIn);
   document.querySelector('#account-title').textContent = signedIn ? 'Your account' : accountMode === 'login' ? 'Sign in' : 'Create account';
-  document.querySelector('#account-description').textContent = signedIn ? 'Pair and manage your MetaTrader terminals.' : accountMode === 'login' ? 'Access your Boma workspace.' : 'Set up your personal chart workspace.';
+  document.querySelector('#account-description').textContent = signedIn ? 'Signal history and market alerts.' : accountMode === 'login' ? 'Access your Boma workspace.' : 'Set up your personal chart workspace.';
   document.querySelector('#account-open').setAttribute('aria-label', signedIn ? 'Open account' : 'Sign in');
   if (signedIn) document.querySelector('#account-email-label').textContent = signedInUser.email;
-  const select = document.querySelector('#trade-device');
-  const platform = document.querySelector('#trade-platform').value;
-  const choices = pairedDevices.filter(device => device.platform === platform);
-  select.innerHTML = choices.length ? choices.map(device => `<option value="${escapeHtml(device.id)}">${escapeHtml(device.label)} · ${device.platform} · ${escapeHtml(device.id.slice(-4).toUpperCase())}</option>`).join('') : '<option value="">Pair a terminal in your account first</option>';
   renderMarketAlertSettings();
 }
 
@@ -274,27 +265,6 @@ async function saveMarketAlertSettings(enabled) {
   } catch (error) { status.textContent = error.message || 'Could not save alert settings.'; }
 }
 
-async function loadPairedDevices() {
-  if (!signedInUser) return;
-  const response = await fetch('/api/trading/devices', { headers: accountHeaders(), cache: 'no-store' });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || 'Could not load paired terminals.');
-  pairedDevices = payload.devices || [];
-  document.querySelector('#paired-device-list').innerHTML = pairedDevices.length
-    ? pairedDevices.map(device => `<div class="paired-device"><b>${escapeHtml(device.label)} · ${escapeHtml(device.id.slice(-4).toUpperCase())}</b><span>${escapeHtml(device.platform)} · connected to this account</span><button type="button" data-revoke-device="${escapeHtml(device.id)}">Revoke terminal</button></div>`).join('')
-    : '<p class="trade-status">No terminals paired yet.</p>';
-  document.querySelectorAll('[data-revoke-device]').forEach(button => button.addEventListener('click', async () => {
-    if (!window.confirm('Revoke this terminal? It will stop receiving tickets.')) return;
-    try {
-      const response = await fetch('/api/trading/revoke_device', {method:'POST',headers:accountHeaders({'Content-Type':'application/json'}),body:JSON.stringify({device_id:button.dataset.revokeDevice})});
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Could not revoke terminal.');
-      await loadPairedDevices();
-    } catch (error) { showToast(error.message || 'Could not revoke terminal.'); }
-  }));
-  renderAccount();
-  await loadMarketAlertSettings();
-}
 
 async function restoreAccount() {
   const legacyToken = sessionStorage.getItem(AUTH_TOKEN_KEY);
@@ -315,7 +285,6 @@ async function restoreAccount() {
       accountModal.classList.remove('hidden');
     } else if (response.ok) {
       signedInUser = (await response.json()).user;
-      await loadPairedDevices();
       accountModal.classList.add('hidden');
     } else {
       showToast('Could not verify your session right now. Please try again shortly.');
@@ -535,7 +504,7 @@ document.querySelector('#horizon-option-list').addEventListener('click', event =
 function updateChartControls() {
   const hasTradingHorizon = Boolean(document.querySelector('#trading-style').value);
   const isBtcUsdt = pairSelect.value === 'BTC/USDT';
-  const liveSourceLabel = isBtcUsdt ? 'BINANCE SPOT' : 'BIQUOTE · MT5 INDICATIVE';
+  const liveSourceLabel = isBtcUsdt ? 'BINANCE SPOT' : 'BIQUOTE · INDICATIVE';
   document.querySelector('.live-source').innerHTML = `<i></i> ${liveSourceLabel} · LIVE`;
   analyzeButton.disabled = analysisPending || !hasTradingHorizon || liveCandles.length < 60;
   analyzeButton.querySelector('span:first-child').textContent = analysisPending
@@ -793,7 +762,6 @@ function renderAnalysis(data) {
   const direction = data.direction;
   const hasDirection = Boolean(data.directional_setup ?? data.tradeable_setup);
   const fullyVerified = Boolean(data.tradeable_setup);
-  document.querySelector('#trade-button').hidden = !fullyVerified;
   const decision = !fullyVerified ? 'WAIT' : direction === 'bullish' ? 'BUY' : 'SELL';
   setText('#decision-label', 'TRADE DECISION');
   setText('#bias', decision);
@@ -871,150 +839,10 @@ function brokerSymbolFor(pair) {
   return `${normalized}m`;
 }
 
-function openTradeTicket() {
-  if (!currentAnalysis?.tradeable_setup) return;
-  closeMobileAnalysisSheet();
-  const data = currentAnalysis;
-  const entryLow = numericLevel(data.entry_low);
-  const entryHigh = numericLevel(data.entry_high);
-  const entry = Number.isFinite(entryLow) && Number.isFinite(entryHigh) ? (entryLow + entryHigh) / 2 : Number.isFinite(entryLow) ? entryLow : entryHigh;
-  const symbol = brokerSymbolFor(data.instrument_selected);
-  const savedPlatform = sessionStorage.getItem('boma.tradePlatform') || 'MT5';
-  document.querySelector('#trade-platform').value = savedPlatform;
-  renderAccount();
-  document.querySelector('#trade-order-type').value = 'MARKET';
-  document.querySelector('#trade-symbol').value = symbol;
-  document.querySelector('#trade-entry').value = Number.isFinite(entry) ? entry : '';
-  const stopValue = numericLevel(data.stop_loss);
-  document.querySelector('#trade-stop').value = Number.isFinite(stopValue) ? stopValue : '';
-  const sizeText = document.querySelector('#lot-size').textContent;
-  const size = numericLevel(sizeText);
-  document.querySelector('#trade-lots').value = data.instrument_selected === 'BTC/USDT' || !Number.isFinite(size) || size <= 0 ? '0.01' : size.toFixed(2);
-  const targets = [data.take_profit_1, data.take_profit_2, data.take_profit_3];
-  const targetSelect = document.querySelector('#trade-target');
-  let firstEnabledIndex = -1;
-  [...targetSelect.options].forEach((option, index) => {
-    const valid = Number.isFinite(numericLevel(targets[index]));
-    option.disabled = !valid;
-    if (valid && firstEnabledIndex === -1) firstEnabledIndex = index;
-  });
-  const chosenIndex = firstEnabledIndex >= 0 ? firstEnabledIndex : 0;
-  targetSelect.value = String(chosenIndex + 1);
-  const chosenTarget = numericLevel(targets[chosenIndex]);
-  document.querySelector('#trade-take-profit').value = Number.isFinite(chosenTarget) ? chosenTarget : '';
-  document.querySelector('#trade-live-confirm').checked = false;
-  document.querySelector('#trade-data-note').textContent = data.data_source
-    ? `Analysis source: ${data.data_source}. Verify its quote and the exact symbol on your Exness terminal; broker prices, spreads, and fills can differ.`
-    : 'Confirm the latest quote, symbol, and levels in MetaTrader before sending.';
-  document.querySelector('#trade-status').textContent = 'Review all fields. No order has been sent.';
-  const platform = document.querySelector('#trade-platform').value;
-  const hasPairedDevice = pairedDevices.some(device => device.platform === platform);
-  document.querySelector('#trade-confirm-button').disabled = !hasPairedDevice;
-  document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${platform}`;
-  tradeModal.classList.remove('hidden');
-  if (!signedInUser) {
-    closeTradeModal();
-    accountModal.classList.remove('hidden');
-    document.querySelector('#account-email').focus();
-    return;
-  }
-  document.querySelector('#trade-device').focus();
-}
-
-async function waitForTradeResult(ticketId) {
-  const statusNode = document.querySelector('#trade-status');
-  const stopAt = Date.now() + 120000;
-  while (Date.now() < stopAt) {
-    await new Promise(resolve => setTimeout(resolve, 2500));
-    try {
-      const response = await fetch(`/api/trading/status?id=${encodeURIComponent(ticketId)}`, {headers: accountHeaders(), cache: 'no-store'});
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Could not check ticket status.');
-      if (payload.status === 'sent') {
-        statusNode.textContent = `MetaTrader accepted the request: ${payload.message || 'check the terminal for the final fill or pending-order status.'} Verify the resulting order in the terminal.`;
-        return;
-      }
-      if (payload.status === 'rejected') {
-        statusNode.textContent = `Terminal rejected the order: ${payload.message || 'review the MetaTrader log.'}`;
-        return;
-      }
-      statusNode.textContent = `Queued, but the terminal has not picked it up yet. Check that the matching MT4/MT5 EA is attached, Algo Trading is enabled, ${window.location.origin} is allowed in WebRequest settings, and its DeviceToken matches this paired terminal.`;
-    } catch (error) {
-      statusNode.textContent = error.message || 'Order is queued; status check failed.';
-      return;
-    }
-  }
-  statusNode.textContent = 'Still queued. The matching desktop EA has not reached Boma. Check its Experts log, WebRequest URL permission, DeviceToken, and that it is attached to a chart with Algo Trading enabled.';
-}
-
-document.querySelector('#trade-button').addEventListener('click', openTradeTicket);
-document.querySelector('#trade-platform').addEventListener('change', () => {
-  const platform = document.querySelector('#trade-platform').value;
-  sessionStorage.setItem('boma.tradePlatform', platform);
-  document.querySelector('#trade-confirm-button').textContent = `Queue ticket for ${platform}`;
-  document.querySelector('#trade-confirm-button').disabled = !pairedDevices.some(device => device.platform === platform);
-  renderAccount();
-});
-document.querySelector('#trade-target').addEventListener('change', () => {
-  const index = Number(document.querySelector('#trade-target').value) - 1;
-  const targets = [currentAnalysis?.take_profit_1, currentAnalysis?.take_profit_2, currentAnalysis?.take_profit_3];
-  const value = numericLevel(targets[index]);
-  document.querySelector('#trade-take-profit').value = Number.isFinite(value) ? value : '';
-});
-function closeTradeModal() {
-  tradeModal.classList.add('hidden');
-  document.querySelector('#trade-button')?.focus({ preventScroll: true });
-}
-document.querySelectorAll('[data-close-trade]').forEach(button => button.addEventListener('click', closeTradeModal));
-document.querySelector('#trade-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  if (!currentAnalysis?.tradeable_setup || !document.querySelector('#trade-live-confirm').checked) return;
-  if (!signedInUser || !authToken()) {
-    showToast('Sign in to your Boma account before sending a ticket.');
-    return;
-  }
-  const statusNode = document.querySelector('#trade-status');
-  const riskPercent = selectedRiskPercent();
-  if (riskPercent < 0.01) {
-    statusNode.textContent = 'Set a balance and max loss amount of at least 0.01% in Risk sizing before sending a ticket.';
-    return;
-  }
-  const platform = document.querySelector('#trade-platform').value;
-  sessionStorage.setItem('boma.tradePlatform', platform);
-  const submitButton = document.querySelector('#trade-confirm-button');
-  submitButton.disabled = true;
-  submitButton.textContent = 'Queueing ticket…';
-  statusNode.textContent = 'Sending the reviewed ticket to Boma…';
-  try {
-    const response = await fetch('/api/trading/intents', {
-      method: 'POST', headers: accountHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({
-        platform, device_id: document.querySelector('#trade-device').value, instrument: currentAnalysis.instrument_selected, direction: currentAnalysis.direction === 'bullish' ? 'BUY' : 'SELL',
-        order_type: document.querySelector('#trade-order-type').value, broker_symbol: document.querySelector('#trade-symbol').value.trim(),
-        entry: document.querySelector('#trade-entry').value, stop_loss: document.querySelector('#trade-stop').value,
-        take_profit: document.querySelector('#trade-take-profit').value, lots: document.querySelector('#trade-lots').value,
-        balance: document.querySelector('#balance').value, risk_percent: riskPercent,
-      }),
-    });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || 'Could not queue this trade ticket.');
-    statusNode.textContent = `Ticket ${payload.id} queued for ${platform}.`;
-    submitButton.textContent = 'Ticket queued';
-    await waitForTradeResult(payload.id);
-  } catch (error) {
-    statusNode.textContent = error.message || 'Could not queue this trade ticket.';
-    submitButton.disabled = false;
-    submitButton.textContent = `Queue ticket for ${platform}`;
-  }
-});
 
 document.querySelector('#account-open').addEventListener('click', async () => {
   accountModal.classList.remove('hidden');
-  if (signedInUser) {
-    try { await loadPairedDevices(); }
-    catch (error) { document.querySelector('#pair-status').textContent = error.message; }
-  }
-  document.querySelector(signedInUser ? '#pair-terminal' : '#account-email').focus();
+  document.querySelector(signedInUser ? '#signal-history-open' : '#account-email').focus();
 });
 document.querySelector('#account-nav-open').addEventListener('click', () => document.querySelector('#account-open').click());
 document.querySelectorAll('[data-close-account]').forEach(button => button.addEventListener('click', () => {
@@ -1053,7 +881,6 @@ document.querySelector('#account-form').addEventListener('submit', async event =
     localStorage.setItem(AUTH_TOKEN_KEY, payload.token);
     sessionStorage.removeItem(AUTH_TOKEN_KEY);
     signedInUser = payload.user;
-    await loadPairedDevices();
     status.textContent = 'Signed in.';
     renderAccount();
     accountModal.classList.add('hidden');
@@ -1071,26 +898,13 @@ document.querySelector('#alert-style').addEventListener('change', event => {
 });
 document.querySelector('#alert-save').addEventListener('click', () => saveMarketAlertSettings(marketAlertSettings.enabled));
 document.querySelector('#alert-toggle').addEventListener('click', () => saveMarketAlertSettings(!marketAlertSettings.enabled));
-document.querySelector('#pair-terminal').addEventListener('click', async () => {
-  const status = document.querySelector('#pair-status');
-  try {
-    const platform = document.querySelector('#pair-platform').value;
-    const response = await fetch('/api/trading/pairings', {method:'POST', headers:accountHeaders({'Content-Type':'application/json'}), body:JSON.stringify({platform,label:`My ${platform} terminal`})});
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || 'Could not pair terminal.');
-    status.innerHTML = `Terminal paired. Copy this one-time device token into the EA's <b>DeviceToken</b> input, then keep it private: <code>${escapeHtml(payload.device_token)}</code>`;
-    await loadPairedDevices();
-  } catch (error) { status.textContent = error.message || 'Could not pair terminal.'; }
-});
 document.querySelector('#account-logout').addEventListener('click', async () => {
   try { await fetch('/api/auth/logout', {method:'POST', headers:accountHeaders()}); } catch {}
   localStorage.removeItem(AUTH_TOKEN_KEY);
   sessionStorage.removeItem(AUTH_TOKEN_KEY);
   signedInUser = null;
-  pairedDevices = [];
   marketAlertSettings = {enabled:false,pairs:['BTC/USDT'],timeframe:'1H',trading_style:'Day trading',push_registered:false};
   accountMode = 'login';
-  document.querySelector('#pair-status').textContent = 'Paired terminals are private to this account.';
   document.querySelector('#alert-status').textContent = 'Choose markets to monitor.';
   document.querySelector('#account-status').textContent = 'Create an account or sign in.';
   document.querySelector('#account-password').value = '';
@@ -1330,7 +1144,6 @@ document.addEventListener('keydown', event => {
   }
   if (event.key === 'Escape' && !journalModal.classList.contains('hidden')) closeJournalModal();
   if (event.key === 'Escape' && !riskModal.classList.contains('hidden')) closeRiskModal();
-  if (event.key === 'Escape' && !tradeModal.classList.contains('hidden')) closeTradeModal();
 });
 journalList.addEventListener('change', event => {
   const id = event.target.dataset.id;
