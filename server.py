@@ -979,8 +979,8 @@ def analyze_live_verified(candles: list[dict], instrument: str, timeframe: str, 
     result["verification_status"] = "; ".join(checks).capitalize() + "."
     result["checks"] = [
         {"label": "AI picked BUY or SELL", "passed": ai_decision in ("BUY", "SELL")},
-        {"label": "Stop distance within limit", "passed": plan_valid},
-        {"label": "Higher timeframes allow it", "passed": bool(context_compatible)},
+        {"label": "Stop distance within limit", "passed": plan_valid if ai_decision != "WAIT" else None},
+        {"label": "Higher timeframes allow it", "passed": bool(context_compatible) if ai_decision != "WAIT" else None},
         {"label": "Second price source agrees", "passed": bool(quote_match)},
     ]
     result["independent_quote"] = {"status": "matched" if quote_match else "unavailable", "difference_percent": round(quote_difference * 100, 3) if quote_difference is not None else None, "consensus_sources": ["Boma candle feed", *[item.get("provider") for item in agreeing_quotes]], "outlier_sources": [item.get("provider") for item in outlier_sources], "sources": [{"provider": provider, "status": item.get("status"), "price": item.get("price"), "age_seconds": item.get("age_seconds"), "reason": item.get("reason")} for provider, item in quote_sources.items()], "attribution": next((item.get("attribution") for item in quote_sources.values() if item.get("status") == "received" and item.get("attribution")), None)}

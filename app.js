@@ -804,7 +804,7 @@ function renderAnalysis(data) {
   setText('#setup-text', data.tradeable_setup ? (data.setup || 'A confirmed setup is available.') : leanNote + (data.tradeability_reason || data.setup || 'No clear setup is confirmed.'));
   const setupText = document.querySelector('#setup-text');
   setupText.style.whiteSpace = 'pre-line';
-  if (data.checks) setupText.textContent += '\n' + data.checks.map(check => `${check.passed ? '✓' : '✗'} ${check.label}`).join('\n');
+  if (data.checks) setupText.textContent += '\n' + data.checks.map(check => `${check.passed === null ? '–' : check.passed ? '✓' : '✗'} ${check.label}${check.passed === null ? ' (not checked)' : ''}`).join('\n');
   setText('#readable-tag', !hasDirection ? 'WAIT / NO TRADE' : fullyVerified ? 'CONDITIONAL PLAN' : needsLabelCheck ? 'DIRECTION · VERIFY LABELS' : 'BIAS · NO TRADE PLAN');
   document.querySelector('#readable-tag').classList.toggle('no-trade', !fullyVerified);
   setText('#entry-level', data.entry_low === data.entry_high ? data.entry_low : `${data.entry_low} – ${data.entry_high}`);
